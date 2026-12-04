@@ -6,6 +6,8 @@ import NetInfo from '@react-native-community/netinfo';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { VerifyEmail } from '@/components/verify-email';
+import { parseLocationPath } from '@/lib/location-links';
+import { consumePendingLocationLink, rememberPendingLocationLink } from '@/lib/pending-location-link';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -18,6 +20,7 @@ export default function RootLayout() {
   const [user, setUser] = useState<SignedInUser>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [reminderProjectId, setReminderProjectId] = useState<string | null>(null);
+  const [restoredLink, setRestoredLink] = useState(false);
   const onLogin = pathname === '/login' || pathname.endsWith('/login');
 
   useEffect(() => {
@@ -95,8 +98,26 @@ export default function RootLayout() {
     if (authLoading) {
       return;
     }
+    const locationLink = parseLocationPath(pathname);
+    if (!user && locationLink) {
+      rememberPendingLocationLink(locationLink);
+    }
     if (!user && !onLogin) {
       router.replace('/login');
+      return;
+    }
+    if (user?.emailVerified && onLogin && !restoredLink) {
+      setRestoredLink(true);
+      void consumePendingLocationLink().then((pending) => {
+        if (pending) {
+          router.replace({
+            pathname: '/project/[id]',
+            params: { id: pending.projectId, locationId: pending.locationId },
+          });
+          return;
+        }
+        router.replace('/');
+      });
       return;
     }
     if (user && reminderProjectId) {
@@ -105,10 +126,7 @@ export default function RootLayout() {
       router.push({ pathname: '/project/[id]', params: { id: projectId } });
       return;
     }
-    if (user?.emailVerified && onLogin) {
-      router.replace('/' as '/(tabs)/index');
-    }
-  }, [authLoading, onLogin, reminderProjectId, router, user]);
+  }, [authLoading, onLogin, pathname, reminderProjectId, restoredLink, router, user]);
 
   const refreshUser = () => {
     void import('@/lib/firebase-auth').then(({ getProjectAuth }) => {
@@ -139,6 +157,10 @@ export default function RootLayout() {
         />
         <Stack.Screen name="company-profile" options={{ headerShown: true, title: 'Company Profile' }} />
         <Stack.Screen name="project/[id]" options={{ headerShown: true }} />
+        <Stack.Screen name="labels/[projectId]" options={{ headerShown: true, title: 'QR Labels' }} />
+        <Stack.Screen name="report/[projectId]" options={{ headerShown: true, title: 'Job Report' }} />
+        <Stack.Screen name="scan-label" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="l/[projectId]/[locationId]" options={{ headerShown: true, title: 'Location' }} />
       </Stack>
       {waitingForRoute ? (
         <View style={[styles.loading, colorScheme === 'dark' && styles.loadingDark]}>

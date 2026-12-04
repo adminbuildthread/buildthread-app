@@ -32,6 +32,7 @@ export type QueuedPhoto = {
   operativeUid: string;
   operativeName: string;
   correctionOf: string | null;
+  sequence: number | null;
   syncError: string | null;
 };
 
@@ -201,6 +202,7 @@ function draftFromQueue(item: QueuedPhoto, originalBytes: Uint8Array, stampedByt
     operativeUid: item.operativeUid,
     operativeName: item.operativeName,
     correctionOf: item.correctionOf,
+    sequence: item.sequence ?? null,
     driftMs: null,
   };
 }
