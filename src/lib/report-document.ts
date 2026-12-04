@@ -328,12 +328,20 @@ export function buildReportHtml(job: ReportJob, settings: ReportSettings): strin
   const accent = safeAccentColor(settings.accentColor);
   const locationById = new Map(job.locations.map((location) => [location.id, location]));
 
-  function summaryCopy(current: ReportJob, currentSettings: ReportSettings): string {
+  function stagesOnRecord(photos: ReportPhotoRecord[]): string[] {
+  const present = new Set(photos.map((photo) => photo.stage));
+  return (['before', 'during', 'after'] as ReportStage[]).filter((stage) => present.has(stage)).map((stage) => STAGE_LABEL[stage]);
+}
+
+function summaryCopy(current: ReportJob, currentSettings: ReportSettings): string {
     const chosen = resolveSelectedLocations(current.locations, currentSettings.locationIds);
     const chosenPhotos = selectReportPhotos(current.photos, chosen, currentSettings);
-    const stages = (['before', 'during', 'after'] as ReportStage[])
-      .filter((stage) => currentSettings.stages[stage])
-      .map((stage) => STAGE_LABEL[stage]);
+    const stages =
+      current.projectMode === 'quick'
+        ? stagesOnRecord(chosenPhotos)
+        : (['before', 'during', 'after'] as ReportStage[])
+            .filter((stage) => currentSettings.stages[stage])
+            .map((stage) => STAGE_LABEL[stage]);
     const range =
       currentSettings.dateFrom || currentSettings.dateTo
         ? ` Dates ${currentSettings.dateFrom || '…'} to ${currentSettings.dateTo || '…'}.`

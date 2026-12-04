@@ -148,8 +148,8 @@ export default function RootLayout() {
         <Stack.Screen name="login" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen
-          name="new-project"
-          options={{ presentation: 'modal', headerShown: true, title: 'Start New Project' }}
+          name="new-project/[jobType]"
+          options={{ presentation: 'modal', headerShown: true, title: 'New project' }}
         />
         <Stack.Screen
           name="edit-project/[id]"

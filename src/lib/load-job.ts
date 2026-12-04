@@ -1,5 +1,6 @@
 import { listStagePhotos, readEvidence } from '@/lib/evidence-record';
 import type { ProjectRecord } from '@/lib/firebase-config';
+import { resolveJobType, type JobTypeId } from '@/lib/job-types';
 import {
   cacheCompanyProfile,
   cacheJobBundle,
@@ -17,12 +18,14 @@ export type LoadedJob = {
   projectId: string;
   projectName: string;
   clientName: string;
+  siteName: string;
   siteAddress: string;
   jobReference: string;
   startDate: string;
   endDate: string;
   notes: string;
   projectMode: 'compliance' | 'quick';
+  jobType: JobTypeId;
   status: string;
   companyName: string;
   companyAddress: string;
@@ -55,6 +58,18 @@ type CompanyCache = {
 
 function readText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+function readLoggedTime(value: unknown): string {
+  if (!value || typeof value !== 'object') {
+    return '';
+  }
+  return readText((value as { loggedTime?: unknown }).loggedTime);
+}
+
+function withLoggedTime(date: string, details: unknown): string {
+  const time = readLoggedTime(details);
+  return [date, time].filter(Boolean).join(' ');
 }
 
 function errorCode(error: unknown): string {
@@ -175,7 +190,13 @@ async function loadCachedJob(projectId: string, fallbackName: string | undefined
   const bundled = await readCachedJobBundle<LoadedJob>(projectId);
   if (bundled?.projectId === projectId && Array.isArray(bundled.locations)) {
     const company = (await readCachedCompanyProfile<CompanyCache>()) ?? {};
-    return { ...applyCompany(bundled, company), offline: true, projectName: bundled.projectName || fallbackName || 'Project' };
+    return {
+      ...applyCompany(bundled, company),
+      offline: true,
+      projectName: bundled.projectName || fallbackName || 'Project',
+      siteName: bundled.siteName ?? '',
+      jobType: resolveJobType(bundled.jobType, bundled.projectMode),
+    };
   }
 
   const [detail, projects, company] = await Promise.all([
@@ -223,12 +244,14 @@ async function loadCachedJob(projectId: string, fallbackName: string | undefined
       projectId,
       projectName: project?.name || fallbackName || 'Project',
       clientName: project?.clientName || '',
+      siteName: project?.siteName || '',
       siteAddress: project?.address || '',
       jobReference: project?.jobReference || detail?.jobReference || '',
       startDate: '',
       endDate: project?.endDate || detail?.endDate || '',
       notes: '',
       projectMode: detail?.projectMode === 'quick' || project?.projectMode === 'quick' ? 'quick' : 'compliance',
+      jobType: resolveJobType(project?.jobType, detail?.projectMode === 'quick' || project?.projectMode === 'quick' ? 'quick' : project?.projectMode),
       status: detail?.projectStatus || project?.status || 'active',
       companyName: '',
       companyAddress: '',
@@ -320,12 +343,14 @@ export async function loadJob(projectId: string, fallbackName?: string): Promise
       projectId,
       projectName: readText(projectData.name) || fallbackName || 'Project',
       clientName: readText(projectData.clientName),
+      siteName: readText(projectData.siteName),
       siteAddress: readText(projectData.siteAddress),
       jobReference: readText(projectData.jobReference),
-      startDate: readText(projectData.startDate),
+      startDate: withLoggedTime(readText(projectData.startDate), projectData.jobDetails),
       endDate: readText(projectData.endDate),
       notes: readText(projectData.notes),
       projectMode: projectData.projectMode === 'quick' ? 'quick' : 'compliance',
+      jobType: resolveJobType(projectData.jobType, projectData.projectMode),
       status: readText(projectData.status) || 'active',
       companyName: company.companyName ?? '',
       companyAddress: company.address ?? '',

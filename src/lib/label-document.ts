@@ -15,6 +15,7 @@ export type LabelRecord = {
   name: string;
   itemCode: string;
   url: string;
+  stages?: string;
 };
 
 export type LabelCopyInput = {
@@ -25,6 +26,7 @@ export type LabelCopyInput = {
   printedOn: string;
   instruction: string;
   idText: string;
+  stages?: string;
 };
 
 export function labelTextLines(fields: LabelCopyInput, settings: LabelSettings): string[] {
@@ -45,6 +47,9 @@ export function labelTextLines(fields: LabelCopyInput, settings: LabelSettings):
   }
   if (settings.showDate && fields.printedOn.trim()) {
     lines.push(fields.printedOn.trim());
+  }
+  if (fields.stages?.trim()) {
+    lines.push(fields.stages.trim());
   }
   return lines;
 }
@@ -99,6 +104,7 @@ export function buildLabelHtml({
             printedOn,
             instruction: settings.instruction,
             idText,
+            stages: label.stages,
           },
           settings,
         );

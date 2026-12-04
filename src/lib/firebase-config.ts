@@ -1,3 +1,4 @@
+import type { JobTypeId } from '@/lib/job-types';
 import type { PendingCompliancePhoto } from '@/utils/pendingCompliance';
 
 type FirebaseWebConfig = {
@@ -42,8 +43,11 @@ export type ProjectRecord = {
   id: string;
   name: string;
   clientName?: string;
+  siteName?: string;
   address?: string;
   jobReference?: string;
+  /** Resolved job type. Missing stored values are passive fire. */
+  jobType?: JobTypeId;
   locationNames?: string[];
   projectMode?: 'compliance' | 'quick';
   pendingCompliance?: PendingCompliancePhoto[];

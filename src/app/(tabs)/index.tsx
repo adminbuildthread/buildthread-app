@@ -6,6 +6,7 @@ import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Easing,
   Platform,
   Pressable,
   ScrollView,
@@ -21,6 +22,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { JobTypeDrawer } from '@/components/job-type-drawer';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -50,6 +52,12 @@ export default function HomeScreen() {
   const isDark = useColorScheme() === 'dark';
   const { projects, source, errorMessage } = useProjects();
   const [projectFilter, setProjectFilter] = useState<'active' | 'completed'>('active');
+  const projectFilterRef = useRef(projectFilter);
+  projectFilterRef.current = projectFilter;
+  const [jobTypePickerOpen, setJobTypePickerOpen] = useState(false);
+  const [complianceInteractive, setComplianceInteractive] = useState(true);
+  const [listSettled, setListSettled] = useState(true);
+  const [stripHeight, setStripHeight] = useState(0);
   const [pendingUploads, setPendingUploads] = useState(0);
   const [syncFailures, setSyncFailures] = useState(0);
   const [now, setNow] = useState(0);
@@ -68,8 +76,9 @@ export default function HomeScreen() {
   const emptyCardWidth = Math.min(CARD_WIDTH, Math.max(0, screenWidth - EMPTY_ROW_INSET));
   const projectStride = CARD_WIDTH + Spacing.three;
   const projectCenterInset = Math.max(0, (screenWidth - CARD_WIDTH) / 2);
+  const snapShift = projectFilter === 'completed' ? SHRINK_DISTANCE : 0;
   const projectSnapOffsets = visibleProjects.map((_, index) => {
-    const contentLeft = Spacing.four + CARD_WIDTH + Spacing.two + index * projectStride;
+    const contentLeft = EXPANDED_LIST_INSET + index * projectStride - snapShift;
     return Math.max(0, Math.round(contentLeft - projectCenterInset));
   });
   const projectStopOffsets = [0, ...projectSnapOffsets.filter((offset) => offset > 0)];
@@ -95,13 +104,33 @@ export default function HomeScreen() {
     setShowPendingScrollHint((current) => (current === next ? current : next));
   }, []);
   const newestProjectId = useRef<string | undefined>(undefined);
+  const appliedFilter = useRef(projectFilter);
+  const cardFollowsScroll = useRef(true);
+  const naturalStripHeight = useRef(0);
+  const chromeAnimation = useRef<Animated.CompositeAnimation | null>(null);
   const [scrollX] = useState(() => new Animated.Value(0));
+  const [listShift] = useState(() => new Animated.Value(0));
+  const [complianceVisibility] = useState(() => new Animated.Value(1));
+
+  const rememberStripHeight = useCallback((height: number) => {
+    if (height > naturalStripHeight.current + 1) {
+      naturalStripHeight.current = height;
+      setStripHeight(height);
+    }
+  }, []);
 
   const resetProjectScroll = useCallback(() => {
-    scrollX.setValue(0);
+    const collapsed = projectFilterRef.current === 'completed';
+    chromeAnimation.current?.stop();
+    cardFollowsScroll.current = !collapsed;
+    scrollX.setValue(collapsed ? SHRINK_DISTANCE : 0);
+    listShift.setValue(collapsed ? -SHRINK_DISTANCE : 0);
+    complianceVisibility.setValue(collapsed ? 0 : 1);
+    setComplianceInteractive(!collapsed);
+    setListSettled(true);
     scrollerRef.current?.scrollTo({ x: 0, animated: false });
     syncScrollHint(0);
-  }, [scrollX, syncScrollHint]);
+  }, [complianceVisibility, listShift, scrollX, syncScrollHint]);
 
   useFocusEffect(
     useCallback(() => {
@@ -218,14 +247,66 @@ export default function HomeScreen() {
 
   const visibleFirstId = visibleProjects[0]?.id;
   useEffect(() => {
+    const filterChanged = appliedFilter.current !== projectFilter;
+    appliedFilter.current = projectFilter;
     const previousId = newestProjectId.current;
     newestProjectId.current = visibleFirstId;
-    if (previousId !== visibleFirstId) {
-      scrollX.setValue(0);
-      scrollerRef.current?.scrollTo({ x: 0, animated: false });
-      syncScrollHint(0);
+    if (filterChanged || previousId === visibleFirstId || projectFilter === 'completed') {
+      return;
     }
-  }, [visibleFirstId, scrollX, syncScrollHint]);
+    cardFollowsScroll.current = true;
+    scrollX.setValue(0);
+    scrollerRef.current?.scrollTo({ x: 0, animated: false });
+    syncScrollHint(0);
+  }, [projectFilter, scrollX, syncScrollHint, visibleFirstId]);
+
+  const filterReady = useRef(false);
+  useEffect(() => {
+    if (!filterReady.current) {
+      filterReady.current = true;
+      return;
+    }
+    const completed = projectFilter === 'completed';
+    cardFollowsScroll.current = false;
+    setComplianceInteractive(false);
+    setListSettled(false);
+    chromeAnimation.current?.stop();
+    scrollerRef.current?.scrollTo({ x: 0, animated: false });
+    syncScrollHint(0);
+    // Width, height, and the list shift are layout or must stay on the same
+    // clock as the existing scroll shrink, which already uses the JS driver.
+    const animation = Animated.parallel([
+      Animated.timing(scrollX, {
+        toValue: completed ? SHRINK_DISTANCE : 0,
+        duration: CARD_COLLAPSE_MS,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }),
+      Animated.timing(listShift, {
+        toValue: completed ? -SHRINK_DISTANCE : 0,
+        duration: CARD_COLLAPSE_MS,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }),
+      Animated.timing(complianceVisibility, {
+        toValue: completed ? 0 : 1,
+        duration: CARD_COLLAPSE_MS,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }),
+    ]);
+    chromeAnimation.current = animation;
+    animation.start(({ finished }) => {
+      if (!finished) {
+        return;
+      }
+      setListSettled(true);
+      if (projectFilterRef.current === 'active') {
+        cardFollowsScroll.current = true;
+        setComplianceInteractive(true);
+      }
+    });
+  }, [complianceVisibility, listShift, projectFilter, scrollX, syncScrollHint]);
   const startWidth = scrollX.interpolate({
     inputRange: [0, SHRINK_DISTANCE],
     outputRange: [CARD_WIDTH, START_RAIL_WIDTH],
@@ -246,20 +327,30 @@ export default function HomeScreen() {
     outputRange: [0, 1],
     extrapolate: 'clamp',
   });
-  const onProjectScroll = Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
-    useNativeDriver: false,
-    listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      syncScrollHint(event.nativeEvent.contentOffset.x);
-    },
-  });
-  const keepStartCardExpanded = useCallback(
+  const complianceHeight =
+    stripHeight > 0
+      ? complianceVisibility.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, stripHeight],
+        })
+      : undefined;
+  const onProjectScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      scrollX.setValue(0);
-      if (event.nativeEvent.contentOffset.x > 0.5) {
-        scrollerRef.current?.scrollTo({ x: 0, animated: false });
+      const x = event.nativeEvent.contentOffset.x;
+      syncScrollHint(x);
+      if (!cardFollowsScroll.current) {
+        return;
       }
+      if (projectFilterRef.current === 'active' && visibleProjects.length === 0) {
+        scrollX.setValue(0);
+        if (x > 0.5) {
+          scrollerRef.current?.scrollTo({ x: 0, animated: false });
+        }
+        return;
+      }
+      scrollX.setValue(x);
     },
-    [scrollX],
+    [scrollX, syncScrollHint, visibleProjects.length],
   );
   const openReport = (projectId: string, projectName: string) => {
     router.push({ pathname: '/report/[projectId]', params: { projectId, name: projectName } });
@@ -400,11 +491,11 @@ export default function HomeScreen() {
             overScrollMode={hasVisibleProjects ? 'auto' : 'never'}
             scrollEventThrottle={16}
             nestedScrollEnabled
-            snapToOffsets={hasVisibleProjects ? projectStopOffsets : undefined}
+            snapToOffsets={listSettled && hasVisibleProjects ? projectStopOffsets : undefined}
             decelerationRate="normal"
-            onScroll={hasVisibleProjects ? onProjectScroll : keepStartCardExpanded}
-            onScrollEndDrag={hasVisibleProjects ? undefined : keepStartCardExpanded}
-            onMomentumScrollEnd={hasVisibleProjects ? undefined : keepStartCardExpanded}
+            onScroll={onProjectScroll}
+            onScrollEndDrag={onProjectScroll}
+            onMomentumScrollEnd={onProjectScroll}
             onContentSizeChange={(width) => {
               contentWidthRef.current = width;
               syncScrollHint(scrollOffsetRef.current);
@@ -413,6 +504,7 @@ export default function HomeScreen() {
               viewportWidthRef.current = event.nativeEvent.layout.width;
               syncScrollHint(scrollOffsetRef.current);
             }}>
+            <Animated.View style={[styles.projectStrip, { transform: [{ translateX: listShift }] }]}>
             {visibleProjects.map((project) => {
               return (
               <View key={project.id} style={styles.cardFrame}>
@@ -491,11 +583,13 @@ export default function HomeScreen() {
                 </Text>
               </View>
             ) : null}
+            </Animated.View>
           </Animated.ScrollView>
 
           <AnimatedPressable
             accessibilityRole="button"
-            onPress={() => router.push('/new-project')}
+            accessibilityLabel="Start new project"
+            onPress={() => setJobTypePickerOpen(true)}
             style={[styles.startCard, { width: startWidth, borderRadius: startRadius }]}>
             <Animated.View style={[styles.expandedContent, { opacity: expandedOpacity }]} pointerEvents="none">
               <View style={styles.plusBadge}>
@@ -516,11 +610,24 @@ export default function HomeScreen() {
           {hasVisibleProjects && showScrollHint ? <ScrollEdgeHint isDark={isDark} style={styles.projectScrollHint} /> : null}
         </View>
         {pendingCompliance.length > 0 ? (
-          <View style={styles.complianceSection}>
+          <Animated.View
+            collapsable={false}
+            pointerEvents={complianceInteractive ? 'auto' : 'none'}
+            accessibilityElementsHidden={!complianceInteractive}
+            importantForAccessibility={complianceInteractive ? 'auto' : 'no-hide-descendants'}
+            style={[
+              styles.complianceClip,
+              { opacity: complianceVisibility },
+              complianceHeight != null ? { height: complianceHeight } : projectFilter === 'completed' ? { height: 0 } : null,
+            ]}>
+          <View
+            style={styles.complianceSection}
+            onLayout={(event) => rememberStripHeight(event.nativeEvent.layout.height)}>
             <Text style={[styles.complianceHeading, isDark && styles.complianceHeadingDark]}>Pending Compliance Photos</Text>
             <View style={styles.complianceScroller}>
             <ScrollView
               horizontal
+              scrollEnabled={complianceInteractive}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.complianceRow}
               scrollEventThrottle={16}
@@ -575,9 +682,18 @@ export default function HomeScreen() {
             {showPendingScrollHint ? <ScrollEdgeHint isDark={isDark} style={styles.pendingScrollHint} /> : null}
             </View>
           </View>
+          </Animated.View>
         ) : null}
         </ScrollView>
       </SafeAreaView>
+      <JobTypeDrawer
+        visible={jobTypePickerOpen}
+        onClose={() => setJobTypePickerOpen(false)}
+        onSelect={(jobType) => {
+          setJobTypePickerOpen(false);
+          router.push({ pathname: '/new-project/[jobType]', params: { jobType } });
+        }}
+      />
     </ThemedView>
   );
 }
@@ -587,7 +703,9 @@ const CARD_HEIGHT = 176;
 const CARD_RADIUS = 22;
 const START_RAIL_WIDTH = 40;
 const SHRINK_DISTANCE = CARD_WIDTH - START_RAIL_WIDTH;
-const EMPTY_ROW_INSET = Spacing.four + CARD_WIDTH + Spacing.two + Spacing.four;
+const CARD_COLLAPSE_MS = 280;
+const EXPANDED_LIST_INSET = Spacing.four + CARD_WIDTH + Spacing.two;
+const EMPTY_ROW_INSET = EXPANDED_LIST_INSET + Spacing.four;
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -843,11 +961,18 @@ const styles = StyleSheet.create({
     flexGrow: 0,
   },
   scrollerContent: {
-    paddingLeft: Spacing.four + CARD_WIDTH + Spacing.two,
+    paddingLeft: EXPANDED_LIST_INSET,
     paddingRight: Spacing.four,
     paddingTop: Spacing.two,
     paddingBottom: Spacing.four,
+  },
+  projectStrip: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: Spacing.three,
+  },
+  complianceClip: {
+    overflow: 'hidden',
   },
   pressed: {
     opacity: 0.85,

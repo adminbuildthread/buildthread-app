@@ -1,0 +1,386 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Modal,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ThemedText } from '@/components/themed-text';
+import { Spacing } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { JOB_TYPES, type JobTypeId } from '@/lib/job-types';
+
+type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+const OPEN_MS = 280;
+const CLOSE_MS = 220;
+
+export function JobTypeDrawer({
+  visible,
+  onClose,
+  onSelect,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onSelect: (jobType: JobTypeId) => void;
+}) {
+  const isDark = useColorScheme() === 'dark';
+  const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const panelWidth = Math.min(420, Math.max(280, Math.round(windowWidth * 0.86)));
+  const panelWidthRef = useRef(panelWidth);
+  const onCloseRef = useRef(onClose);
+  const visibleRef = useRef(visible);
+  const motionMs = useRef(OPEN_MS);
+  const generation = useRef(0);
+  const seenOpen = useRef(false);
+  const translateX = useRef(new Animated.Value(panelWidth)).current;
+  const backdrop = useRef(new Animated.Value(0)).current;
+  const [modalVisible, setModalVisible] = useState(false);
+
+  useEffect(() => {
+    panelWidthRef.current = panelWidth;
+  }, [panelWidth]);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    visibleRef.current = visible;
+  }, [visible]);
+
+  useEffect(() => {
+    let active = true;
+    const apply = (enabled: boolean) => {
+      motionMs.current = enabled ? 0 : OPEN_MS;
+    };
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (active) {
+        apply(enabled);
+      }
+    });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', apply);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    const token = ++generation.current;
+    translateX.stopAnimation();
+    backdrop.stopAnimation();
+    if (visible) {
+      seenOpen.current = true;
+      translateX.setValue(panelWidthRef.current);
+      backdrop.setValue(0);
+      setModalVisible(true);
+      return;
+    }
+    if (!seenOpen.current) {
+      return;
+    }
+    const duration = motionMs.current === 0 ? 0 : CLOSE_MS;
+    Animated.parallel([
+      Animated.timing(translateX, {
+        toValue: panelWidthRef.current,
+        duration,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: false,
+      }),
+      Animated.timing(backdrop, {
+        toValue: 0,
+        duration,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: false,
+      }),
+    ]).start(({ finished }) => {
+      if (finished && token === generation.current && !visibleRef.current) {
+        setModalVisible(false);
+      }
+    });
+  }, [backdrop, translateX, visible]);
+
+  useEffect(() => {
+    if (!visible || !modalVisible) {
+      return;
+    }
+    const duration = motionMs.current;
+    const frame = requestAnimationFrame(() => {
+      Animated.parallel([
+        Animated.timing(translateX, {
+          toValue: 0,
+          duration,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: false,
+        }),
+        Animated.timing(backdrop, {
+          toValue: 1,
+          duration,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: false,
+        }),
+      ]).start();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [backdrop, modalVisible, translateX, visible]);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, gesture) =>
+        gesture.dx > 14 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.3,
+      onPanResponderMove: (_, gesture) => {
+        const width = panelWidthRef.current || 1;
+        const next = Math.min(Math.max(0, gesture.dx), width);
+        translateX.setValue(next);
+        backdrop.setValue(1 - next / width);
+      },
+      onPanResponderRelease: (_, gesture) => {
+        const width = panelWidthRef.current || 1;
+        if (gesture.dx > width * 0.28 || gesture.vx > 0.75) {
+          onCloseRef.current();
+          return;
+        }
+        const duration = motionMs.current;
+        Animated.parallel([
+          Animated.timing(translateX, {
+            toValue: 0,
+            duration,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: false,
+          }),
+          Animated.timing(backdrop, {
+            toValue: 1,
+            duration,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: false,
+          }),
+        ]).start();
+      },
+      onPanResponderTerminate: () => {
+        Animated.timing(translateX, {
+          toValue: 0,
+          duration: motionMs.current,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: false,
+        }).start();
+      },
+    }),
+  ).current;
+
+  if (!modalVisible) {
+    return null;
+  }
+
+  const panelColor = isDark ? '#1C1F26' : '#FFFFFF';
+  const rowColor = isDark ? '#212225' : '#F0F0F3';
+  const borderColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
+
+  return (
+    <Modal
+      visible
+      transparent
+      animationType="none"
+      onRequestClose={onClose}
+      statusBarTranslucent
+      navigationBarTranslucent
+      presentationStyle="overFullScreen">
+      <View style={styles.fill}>
+        <Animated.View pointerEvents="none" style={[styles.backdrop, { opacity: backdrop }]} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close job types"
+          onPress={onClose}
+          style={styles.dismissTarget}
+        />
+        <Animated.View
+          accessibilityViewIsModal
+          style={[
+            styles.panel,
+            {
+              width: panelWidth,
+              backgroundColor: panelColor,
+              borderLeftColor: borderColor,
+              paddingTop: insets.top + Spacing.three,
+              paddingBottom: insets.bottom + Spacing.three,
+              transform: [{ translateX }],
+            },
+          ]}
+          {...panResponder.panHandlers}>
+          <View style={styles.header}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close job types"
+              onPress={onClose}
+              hitSlop={8}
+              style={styles.closeButton}>
+              <MaterialCommunityIcons name="chevron-left" size={26} color={isDark ? '#F8FAFC' : '#11181C'} />
+              <Text style={[styles.closeLabel, isDark && styles.closeLabelDark]}>Close</Text>
+            </Pressable>
+            <ThemedText style={styles.title}>Start new project</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              Choose a job type
+            </ThemedText>
+          </View>
+          <ScrollView
+            style={styles.list}
+            contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}>
+            {JOB_TYPES.map((jobType) => {
+              const express = jobType.express === true;
+              return (
+                <Pressable
+                  key={jobType.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${jobType.title}. ${jobType.subtitle}`}
+                  onPress={() => onSelect(jobType.id)}
+                  style={({ pressed }) => [
+                    styles.row,
+                    express ? styles.expressRow : null,
+                    {
+                      backgroundColor: express ? (isDark ? '#10283A' : '#E8F4FE') : rowColor,
+                      borderColor: express ? '#208AEF' : borderColor,
+                    },
+                    pressed && styles.pressed,
+                  ]}>
+                  {express ? <View style={styles.expressAccent} /> : null}
+                  <View style={[styles.iconWell, express && styles.expressIconWell]}>
+                    <MaterialCommunityIcons name={jobType.icon as IconName} size={express ? 26 : 24} color="#208AEF" />
+                  </View>
+                  <View style={styles.rowCopy}>
+                    <ThemedText style={[styles.rowTitle, express && styles.expressTitle]}>{jobType.title}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {jobType.subtitle}
+                    </ThemedText>
+                  </View>
+                  <MaterialCommunityIcons name="chevron-right" size={22} color={isDark ? '#D0D5DD' : '#667085'} />
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: {
+    flex: 1,
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(15, 23, 42, 0.48)',
+  },
+  dismissTarget: {
+    ...StyleSheet.absoluteFill,
+  },
+  panel: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#0B1220',
+    shadowOffset: { width: -8, height: 0 },
+    shadowOpacity: 0.18,
+    shadowRadius: 18,
+    elevation: 16,
+  },
+  header: {
+    paddingHorizontal: Spacing.four,
+    gap: Spacing.one,
+  },
+  closeButton: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: -Spacing.two,
+    paddingRight: Spacing.two,
+  },
+  closeLabel: {
+    color: '#11181C',
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  closeLabelDark: {
+    color: '#F8FAFC',
+  },
+  title: {
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: '700',
+  },
+  list: {
+    flex: 1,
+    marginTop: Spacing.three,
+  },
+  listContent: {
+    paddingHorizontal: Spacing.four,
+    paddingBottom: Spacing.four,
+    gap: Spacing.two,
+  },
+  row: {
+    minHeight: 84,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  expressRow: {
+    borderWidth: 1,
+    overflow: 'hidden',
+    paddingLeft: Spacing.three + 4,
+  },
+  expressAccent: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 4,
+    backgroundColor: '#208AEF',
+  },
+  expressIconWell: {
+    backgroundColor: 'rgba(32, 138, 239, 0.2)',
+  },
+  expressTitle: {
+    fontStyle: 'italic',
+  },
+  pressed: {
+    opacity: 0.85,
+  },
+  iconWell: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(32, 138, 239, 0.12)',
+  },
+  rowCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  rowTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '700',
+  },
+});
