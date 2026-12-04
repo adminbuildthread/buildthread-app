@@ -89,6 +89,16 @@ export default function CompanyProfileScreen() {
         setRegistrationNumber(readText(data.registrationNumber));
         setOperativeName(readText(data.operativeName));
         setLogoUrl(readText(data.logoUrl));
+        const { cacheCompanyProfile } = await import('@/lib/local-cache');
+        await cacheCompanyProfile({
+          companyName: readText(data.companyName),
+          phone: readText(data.phone),
+          email: readText(data.email),
+          address: readText(data.address),
+          website: readText(data.website),
+          registrationNumber: readText(data.registrationNumber),
+          logoUrl: readText(data.logoUrl),
+        });
       } catch (error) {
         if (active) {
           setLoadError(profileErrorMessage(error));
@@ -182,6 +192,16 @@ export default function CompanyProfileScreen() {
         { merge: true },
       );
       setCompanyName(name);
+      const { cacheCompanyProfile } = await import('@/lib/local-cache');
+      await cacheCompanyProfile({
+        companyName: name,
+        phone: phone.trim(),
+        email: email.trim(),
+        address: address.trim(),
+        website: website.trim(),
+        registrationNumber: registrationNumber.trim(),
+        logoUrl,
+      });
       Alert.alert('Profile saved', 'Your company details are ready for printable reports.');
     } catch (error) {
       Alert.alert('Could not save profile', profileErrorMessage(error));

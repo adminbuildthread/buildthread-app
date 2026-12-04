@@ -1,6 +1,18 @@
 export type EvidenceStage = 'before' | 'during' | 'after';
 export type EvidenceSource = 'camera' | 'imported';
 
+/** First photo plus up to two extras. Corrections do not count. */
+export const MAX_STAGE_PHOTOS = 3;
+
+export function addAnotherPrompt(photosTaken: number): string | null {
+  if (photosTaken < 1 || photosTaken >= MAX_STAGE_PHOTOS) {
+    return null;
+  }
+  return `Add another photo? (${photosTaken} of ${MAX_STAGE_PHOTOS})`;
+}
+
+export const STAGE_PHOTO_LIMIT_HINT = 'This stage already has 3 photos.';
+
 export type EvidenceRecord = {
   id: string;
   locationId: string;
@@ -27,6 +39,8 @@ export type EvidenceRecord = {
   itemCode: string;
   jobReference: string;
   correctionOf: string | null;
+  /** 1-based position among the stage's own photos. Missing on records saved before extras existed. */
+  sequence: number | null;
 };
 
 export function createEvidenceId(): string {
@@ -104,7 +118,66 @@ export function readEvidence(id: string, value: unknown): EvidenceRecord | null 
     itemCode: readText(data.itemCode),
     jobReference: readText(data.jobReference),
     correctionOf: readOptionalText(data.correctionOf),
+    sequence: readSequence(data.sequence),
   };
+}
+
+function readSequence(value: unknown): number | null {
+  return value === 1 || value === 2 || value === 3 ? value : null;
+}
+
+export type StagePhotoRef = {
+  id: string;
+  correctionOf: string | null;
+  sequence: number | null;
+  deviceCapturedAt?: string | null;
+  serverCapturedAt?: string | null;
+};
+
+function capturedMillis(record: StagePhotoRef): number {
+  return Date.parse(record.deviceCapturedAt ?? '') || Date.parse(record.serverCapturedAt ?? '') || 0;
+}
+
+function displayedVersion<T extends StagePhotoRef>(primary: T, records: T[]): T {
+  let current = primary;
+  const seen = new Set<string>([primary.id]);
+  for (let depth = 0; depth < 6; depth += 1) {
+    const next = records
+      .filter((record) => record.correctionOf === current.id && !seen.has(record.id))
+      .sort((left, right) => capturedMillis(left) - capturedMillis(right))
+      .at(-1);
+    if (!next) {
+      break;
+    }
+    seen.add(next.id);
+    current = next;
+  }
+  return current;
+}
+
+/**
+ * Photos that belong to the stage, oldest/sequence first, with corrections folded
+ * into the photo they correct. Legacy records without `sequence` stay first.
+ */
+export function listStagePhotos<T extends StagePhotoRef>(records: T[]): { index: number; photo: T }[] {
+  const primaries = records
+    .filter((record) => !record.correctionOf)
+    .sort((left, right) => {
+      const sequenceDelta = (left.sequence ?? 1) - (right.sequence ?? 1);
+      if (sequenceDelta !== 0) {
+        return sequenceDelta;
+      }
+      return capturedMillis(left) - capturedMillis(right);
+    })
+    .slice(0, MAX_STAGE_PHOTOS);
+  return primaries.map((primary, offset) => ({
+    index: offset + 1,
+    photo: displayedVersion(primary, records),
+  }));
+}
+
+export function nextPhotoSequence(photosTaken: number): number {
+  return Math.min(MAX_STAGE_PHOTOS, Math.max(1, photosTaken + 1));
 }
 
 export function latestEvidenceFor(

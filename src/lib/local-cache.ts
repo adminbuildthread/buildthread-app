@@ -37,3 +37,25 @@ export async function cacheProjectDetail(projectId: string, value: unknown): Pro
 export async function readCachedProjectDetail<T>(projectId: string): Promise<T | null> {
   return readJson<T>(projectKey(projectId));
 }
+
+const COMPANY_KEY = '@buildthread_company_profile';
+
+function jobKey(projectId: string): string {
+  return `@buildthread_job_${projectId}`;
+}
+
+export async function cacheCompanyProfile(value: unknown): Promise<void> {
+  await cacheJson(COMPANY_KEY, value);
+}
+
+export async function readCachedCompanyProfile<T>(): Promise<T | null> {
+  return readJson<T>(COMPANY_KEY);
+}
+
+export async function cacheJobBundle(projectId: string, value: unknown): Promise<void> {
+  await cacheJson(jobKey(projectId), value);
+}
+
+export async function readCachedJobBundle<T>(projectId: string): Promise<T | null> {
+  return readJson<T>(jobKey(projectId));
+}

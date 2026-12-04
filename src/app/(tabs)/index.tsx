@@ -5,8 +5,6 @@ import { router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
   Animated,
   Platform,
   Pressable,
@@ -52,7 +50,6 @@ export default function HomeScreen() {
   const isDark = useColorScheme() === 'dark';
   const { projects, source, errorMessage } = useProjects();
   const [projectFilter, setProjectFilter] = useState<'active' | 'completed'>('active');
-  const [exportingProjectId, setExportingProjectId] = useState<string | null>(null);
   const [pendingUploads, setPendingUploads] = useState(0);
   const [syncFailures, setSyncFailures] = useState(0);
   const [now, setNow] = useState(0);
@@ -264,22 +261,8 @@ export default function HomeScreen() {
     },
     [scrollX],
   );
-  const shareProject = async (projectId: string, projectName: string) => {
-    if (exportingProjectId) {
-      return;
-    }
-    setExportingProjectId(projectId);
-    try {
-      const { exportProjectReport } = await import('@/utils/pdfReport');
-      await exportProjectReport({ id: projectId, name: projectName });
-    } catch (error) {
-      Alert.alert(
-        'Could not export report',
-        error instanceof Error && error.message ? error.message : 'Could not create the PDF report.',
-      );
-    } finally {
-      setExportingProjectId(null);
-    }
+  const openReport = (projectId: string, projectName: string) => {
+    router.push({ pathname: '/report/[projectId]', params: { projectId, name: projectName } });
   };
   const statusLabel =
     source === 'sample' ? 'Sample projects' : source === 'loading' ? 'Connecting to Firestore' : source === 'error' ? errorMessage : null;
@@ -342,6 +325,14 @@ export default function HomeScreen() {
             </Pressable>
           </View>
           <ThemedText style={styles.heading}>Your Projects</ThemedText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Scan a location label"
+            onPress={() => router.push('/scan-label')}
+            style={[styles.scanButton, isDark ? styles.profileButtonDark : styles.profileButtonLight]}>
+            <Ionicons name="qr-code-outline" size={18} color={isDark ? '#FFFFFF' : '#11181C'} />
+            <Text style={[styles.profileButtonLabel, isDark && styles.profileButtonLabelDark]}>Scan label</Text>
+          </Pressable>
           {pendingUploads > 0 ? (
             <ThemedText type="small" style={styles.pendingUploads}>
               {pendingUploads === 1 ? '1 photo waiting to sync' : `${pendingUploads} photos waiting to sync`}
@@ -477,17 +468,11 @@ export default function HomeScreen() {
                   </TouchableOpacity>
                   <TouchableOpacity
                     accessibilityRole="button"
-                    accessibilityLabel={`Share PDF for ${project.name}`}
-                    accessibilityState={{ disabled: exportingProjectId !== null }}
-                    disabled={exportingProjectId !== null}
+                    accessibilityLabel={`Report for ${project.name}`}
                     hitSlop={8}
-                    onPress={() => void shareProject(project.id, project.name)}
+                    onPress={() => openReport(project.id, project.name)}
                     style={[styles.cardAction, isDark ? styles.cardActionDark : styles.cardActionLight]}>
-                    {exportingProjectId === project.id ? (
-                      <ActivityIndicator size="small" color={isDark ? '#F8FAFC' : '#344054'} />
-                    ) : (
-                      <Ionicons name="share-outline" size={22} color={isDark ? '#F8FAFC' : '#344054'} />
-                    )}
+                    <Ionicons name="document-text-outline" size={22} color={isDark ? '#F8FAFC' : '#344054'} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -651,6 +636,16 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     paddingHorizontal: Spacing.three,
     marginTop: Spacing.one,
+  },
+  scanButton: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    minHeight: 44,
+    borderRadius: 22,
+    paddingHorizontal: Spacing.three,
+    marginTop: Spacing.two,
   },
   profileButtonLight: {
     backgroundColor: '#F0F0F3',

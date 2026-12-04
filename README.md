@@ -61,6 +61,26 @@ npx firebase-tools deploy --only firestore:rules,storage
 
 Use a Firebase project in the UK or the EU. The rules assume the `(default)` database. Evidence documents cannot be edited. Storage objects cannot be overwritten. Deletes run only while the account-deletion flag is set.
 
+## Location labels and job reports
+
+Each location already lives under its job as `projects/{jobId}/locations/{locationId}`. The QR code uses that stable id. The address is set in `src/lib/location-links.ts`:
+
+`https://buildthread.uk/l/{jobId}/{locationId}`
+
+The in-app scanner opens that location. A phone without the app opens the same address in the browser. iOS associated domains and the Android App Link are declared for `buildthread.uk`, but they only open the app directly once the site hosts Apple's association file and Android's `assetlinks.json`. Until then, use the in-app scanner.
+
+Printing uses the system print dialog (AirPrint on iOS, the Android print service) plus Share PDF. Label sheets and the job report share that path. Label generation does not need a network when the job is already saved on the phone. Report photos are downscaled one at a time before they go into the PDF.
+
+A stage can hold 3 photos. Records saved before that change still load as photo 1. Extra photos are new evidence documents with a `sequence` of 1, 2 or 3. Corrections stay separate and do not use one of those three slots.
+
+Scanning and the new image resizer need a fresh EAS development build. `barcodeScannerEnabled` is now on, and `expo-image-manipulator` is a native module.
+
+```bash
+npx tsc --noEmit
+npx expo lint
+npm test
+```
+
 ## Scripts
 
 ```bash
