@@ -153,7 +153,7 @@ export default function EditProjectScreen() {
     try {
       const { archiveProject: archive } = await import('@/lib/project-actions');
       await archive(id);
-      router.replace('/' as '/(tabs)/index');
+      router.replace('/');
     } catch (error) {
       Alert.alert('Could not archive project', saveErrorMessage(error));
       setIsDeleting(false);
