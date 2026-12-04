@@ -46,6 +46,7 @@ export default function EditProjectScreen() {
   const id = firstParam(idParam);
   const [name, setName] = useState('');
   const [clientName, setClientName] = useState('');
+  const [siteName, setSiteName] = useState('');
   const [siteAddress, setSiteAddress] = useState('');
   const [jobReference, setJobReference] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -76,6 +77,7 @@ export default function EditProjectScreen() {
         const data = snapshot.data();
         setName(readText(data.name));
         setClientName(readText(data.clientName));
+        setSiteName(readText(data.siteName));
         setSiteAddress(readText(data.siteAddress));
         setJobReference(readText(data.jobReference));
         setStartDate(readText(data.startDate));
@@ -123,6 +125,7 @@ export default function EditProjectScreen() {
       await updateDoc(doc(getDb(), 'projects', id), {
         name: projectName,
         clientName: clientName.trim(),
+        siteName: siteName.trim(),
         siteAddress: siteAddress.trim(),
         jobReference: jobReference.trim(),
         startDate: startDate.trim(),
@@ -185,6 +188,7 @@ export default function EditProjectScreen() {
                 onChangeText={setClientName}
                 placeholder="Optional"
               />
+              <Field label="Site name" value={siteName} onChangeText={setSiteName} placeholder="Optional" />
               <Field
                 label="Site Address / Postcode"
                 value={siteAddress}

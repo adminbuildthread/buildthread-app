@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { JobTypeDrawer } from '@/components/job-type-drawer';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -50,6 +51,7 @@ export default function HomeScreen() {
   const isDark = useColorScheme() === 'dark';
   const { projects, source, errorMessage } = useProjects();
   const [projectFilter, setProjectFilter] = useState<'active' | 'completed'>('active');
+  const [jobTypePickerOpen, setJobTypePickerOpen] = useState(false);
   const [pendingUploads, setPendingUploads] = useState(0);
   const [syncFailures, setSyncFailures] = useState(0);
   const [now, setNow] = useState(0);
@@ -495,7 +497,7 @@ export default function HomeScreen() {
 
           <AnimatedPressable
             accessibilityRole="button"
-            onPress={() => router.push('/new-project')}
+            onPress={() => setJobTypePickerOpen(true)}
             style={[styles.startCard, { width: startWidth, borderRadius: startRadius }]}>
             <Animated.View style={[styles.expandedContent, { opacity: expandedOpacity }]} pointerEvents="none">
               <View style={styles.plusBadge}>
@@ -578,6 +580,14 @@ export default function HomeScreen() {
         ) : null}
         </ScrollView>
       </SafeAreaView>
+      <JobTypeDrawer
+        visible={jobTypePickerOpen}
+        onClose={() => setJobTypePickerOpen(false)}
+        onSelect={(jobType) => {
+          setJobTypePickerOpen(false);
+          router.push({ pathname: '/new-project/[jobType]', params: { jobType } });
+        }}
+      />
     </ThemedView>
   );
 }

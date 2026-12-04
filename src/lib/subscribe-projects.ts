@@ -2,6 +2,7 @@ import { collection, onSnapshot, query, where, type FirestoreError, type QueryDo
 
 import { getDb } from '@/lib/firebase';
 import type { ProjectRecord } from '@/lib/firebase-config';
+import { resolveJobType } from '@/lib/job-types';
 import { readPendingCompliance } from '@/utils/pendingCompliance';
 
 function createdAtMillis(value: unknown): number | null {
@@ -62,8 +63,10 @@ export function subscribeToProjects(
             id: project.id,
             name: typeof name === 'string' && name.trim().length > 0 ? name.trim() : project.id,
             clientName: readOptional(project.get('clientName')),
+            siteName: readOptional(project.get('siteName')),
             address: readOptional(project.get('siteAddress')) ?? readOptional(project.get('address')),
             jobReference: readOptional(project.get('jobReference')),
+            jobType: resolveJobType(project.get('jobType')),
             locationNames: readStoredNames(project.get('locationNames')),
             projectMode: project.get('projectMode') === 'quick' ? 'quick' : 'compliance',
             pendingCompliance: readPendingCompliance(project.get('pendingCompliance')),

@@ -32,6 +32,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { commitEvidence, commitNoteCorrection, readCaptureContext } from '@/lib/commit-evidence';
+import { jobTypeById, readJobType, type JobTypeId } from '@/lib/job-types';
 import {
   addAnotherPrompt,
   createEvidenceId,
@@ -207,6 +208,7 @@ async function readProjectFields(projectId: string): Promise<{
   status: ProjectStatus;
   endDate: string;
   jobReference: string;
+  jobType: JobTypeId | null;
 }> {
   const [{ doc, getDoc }, { getDb }] = await Promise.all([
     import('@/lib/firestore'),
@@ -219,6 +221,7 @@ async function readProjectFields(projectId: string): Promise<{
     status,
     endDate: typeof data?.endDate === 'string' ? data.endDate : '',
     jobReference: typeof data?.jobReference === 'string' ? data.jobReference : '',
+    jobType: readJobType(data?.jobType),
   };
 }
 
@@ -281,6 +284,7 @@ export default function ProjectDetailsScreen() {
   const [locationsLoaded, setLocationsLoaded] = useState(false);
   const [locationsError, setLocationsError] = useState<string | null>(null);
   const [projectMode, setProjectMode] = useState<ProjectMode | null>(null);
+  const [jobType, setJobType] = useState<JobTypeId | null>(null);
   const [projectStatus, setProjectStatus] = useState<ProjectStatus>('active');
   const [endDate, setEndDate] = useState('');
   const [jobReference, setJobReference] = useState('');
@@ -629,6 +633,7 @@ export default function ProjectDetailsScreen() {
   useEffect(() => {
     if (!id || isNewProject) {
       setProjectMode(null);
+      setJobType(null);
       return;
     }
 
@@ -640,12 +645,14 @@ export default function ProjectDetailsScreen() {
           setProjectStatus(fields.status);
           setEndDate(fields.endDate);
           setJobReference(fields.jobReference);
+          setJobType(fields.jobType);
         }
       })
       .catch(() => {
         if (active) {
           setProjectMode('compliance');
           setProjectStatus('active');
+          setJobType(null);
         }
       });
 
@@ -1300,7 +1307,7 @@ export default function ProjectDetailsScreen() {
           <View style={styles.body}>
             <View style={styles.metaRow}>
               <ThemedText type="small" themeColor="textSecondary">
-                {isNewProject ? 'New project' : isQuick ? 'Quick Log' : 'Compliance Job'}
+                {isNewProject ? 'New project' : isQuick ? 'Quick Log' : jobType ? jobTypeById(jobType).title : 'Compliance Job'}
               </ThemedText>
               {isNewProject ? null : (
                 <View style={[styles.statusPill, projectStatus === 'active' ? styles.statusPillActive : styles.statusPillComplete]}>
