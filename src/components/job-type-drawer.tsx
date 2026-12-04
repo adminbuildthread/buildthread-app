@@ -238,29 +238,37 @@ export function JobTypeDrawer({
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}>
-            {JOB_TYPES.map((jobType) => (
-              <Pressable
-                key={jobType.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${jobType.title}. ${jobType.subtitle}`}
-                onPress={() => onSelect(jobType.id)}
-                style={({ pressed }) => [
-                  styles.row,
-                  { backgroundColor: rowColor, borderColor },
-                  pressed && styles.pressed,
-                ]}>
-                <View style={styles.iconWell}>
-                  <MaterialCommunityIcons name={jobType.icon as IconName} size={24} color="#208AEF" />
-                </View>
-                <View style={styles.rowCopy}>
-                  <ThemedText style={styles.rowTitle}>{jobType.title}</ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    {jobType.subtitle}
-                  </ThemedText>
-                </View>
-                <MaterialCommunityIcons name="chevron-right" size={22} color={isDark ? '#D0D5DD' : '#667085'} />
-              </Pressable>
-            ))}
+            {JOB_TYPES.map((jobType) => {
+              const express = jobType.express === true;
+              return (
+                <Pressable
+                  key={jobType.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${jobType.title}. ${jobType.subtitle}`}
+                  onPress={() => onSelect(jobType.id)}
+                  style={({ pressed }) => [
+                    styles.row,
+                    express ? styles.expressRow : null,
+                    {
+                      backgroundColor: express ? (isDark ? '#10283A' : '#E8F4FE') : rowColor,
+                      borderColor: express ? '#208AEF' : borderColor,
+                    },
+                    pressed && styles.pressed,
+                  ]}>
+                  {express ? <View style={styles.expressAccent} /> : null}
+                  <View style={[styles.iconWell, express && styles.expressIconWell]}>
+                    <MaterialCommunityIcons name={jobType.icon as IconName} size={express ? 26 : 24} color="#208AEF" />
+                  </View>
+                  <View style={styles.rowCopy}>
+                    <ThemedText style={[styles.rowTitle, express && styles.expressTitle]}>{jobType.title}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {jobType.subtitle}
+                    </ThemedText>
+                  </View>
+                  <MaterialCommunityIcons name="chevron-right" size={22} color={isDark ? '#D0D5DD' : '#667085'} />
+                </Pressable>
+              );
+            })}
           </ScrollView>
         </Animated.View>
       </View>
@@ -335,6 +343,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
+  },
+  expressRow: {
+    borderWidth: 1,
+    overflow: 'hidden',
+    paddingLeft: Spacing.three + 4,
+  },
+  expressAccent: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 4,
+    backgroundColor: '#208AEF',
+  },
+  expressIconWell: {
+    backgroundColor: 'rgba(32, 138, 239, 0.2)',
+  },
+  expressTitle: {
+    fontStyle: 'italic',
   },
   pressed: {
     opacity: 0.85,

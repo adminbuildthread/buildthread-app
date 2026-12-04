@@ -1820,7 +1820,13 @@ function LocationCard({
           <View style={styles.progressBadge}>
             <Text style={styles.progressLabel}>Archived</Text>
           </View>
-        ) : isQuick ? null : progress === 3 ? (
+        ) : isQuick ? (
+          progress > 0 ? (
+            <View style={[styles.progressBadge, styles.progressComplete]}>
+              <Text style={[styles.progressLabel, styles.progressCompleteLabel]}>Complete</Text>
+            </View>
+          ) : null
+        ) : progress === 3 ? (
           <View style={[styles.progressBadge, styles.progressComplete]}>
             <Text style={[styles.progressLabel, styles.progressCompleteLabel]}>Complete</Text>
           </View>

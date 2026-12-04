@@ -8,7 +8,7 @@
  * default back to Firestore.
  */
 
-export const JOB_TYPE_IDS = ['passive-fire', 'fire-doors', 'awaabs-law', 'electrical', 'gas'] as const;
+export const JOB_TYPE_IDS = ['passive-fire', 'fire-doors', 'awaabs-law', 'electrical', 'gas', 'quick-log'] as const;
 
 export type JobTypeId = (typeof JOB_TYPE_IDS)[number];
 
@@ -22,7 +22,7 @@ export type JobFieldOption = {
   subtitle?: string;
 };
 
-export type JobFieldKind = 'text' | 'multiline' | 'date' | 'choice' | 'boolean' | 'decimal';
+export type JobFieldKind = 'text' | 'multiline' | 'date' | 'time' | 'choice' | 'boolean' | 'decimal';
 
 export type FieldCondition = {
   field: string;
@@ -45,6 +45,9 @@ export type JobField = {
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   keyboard?: 'default' | 'number-pad' | 'decimal-pad';
   defaultValue?: string;
+  /** UK postcode check. Used for compliance site addresses. */
+  strictAddress?: boolean;
+  prefill?: 'today' | 'now-time';
 };
 
 export type JobTypeDefinition = {
@@ -55,6 +58,12 @@ export type JobTypeDefinition = {
   icon: string;
   detailsSection: string;
   fields: JobField[];
+  /** Quick Log keeps the fast photo behaviour. Other types are compliance jobs. */
+  projectMode?: 'compliance' | 'quick';
+  /** Compliance types share the site and job fields. Quick Log uses only its own. */
+  includeCoreFields?: boolean;
+  /** Drawn as the fast option in the job-type panel. */
+  express?: boolean;
 };
 
 export type DraftValues = Record<string, string>;
@@ -67,7 +76,7 @@ export type ProjectWrite = {
   jobReference: string;
   startDate: string;
   notes: string;
-  projectMode: 'compliance';
+  projectMode: 'compliance' | 'quick';
   jobType: JobTypeId;
   jobDetails: Record<string, string | number | boolean>;
 };
@@ -125,6 +134,7 @@ const CORE_FIELDS: JobField[] = [
     placeholder: 'Street, town, and postcode',
     helper: 'Include the street and a UK postcode.',
     autoCapitalize: 'words',
+    strictAddress: true,
   },
   {
     id: 'jobReference',
@@ -465,6 +475,54 @@ export const JOB_TYPES: JobTypeDefinition[] = [
       },
     ],
   },
+  {
+    id: 'quick-log',
+    title: 'Quick Log',
+    subtitle: 'Any stages, in any order. GPS is optional.',
+    icon: 'chevron-double-right',
+    detailsSection: 'Quick Log',
+    projectMode: 'quick',
+    includeCoreFields: false,
+    express: true,
+    fields: [
+      {
+        id: 'siteAddress',
+        label: 'Site address',
+        kind: 'text',
+        section: 'Quick Log',
+        placeholder: 'Optional',
+        autoCapitalize: 'words',
+      },
+      {
+        id: 'jobReference',
+        label: 'Job reference',
+        kind: 'text',
+        section: 'Quick Log',
+        placeholder: 'Optional',
+        autoCapitalize: 'characters',
+      },
+      {
+        id: 'startDate',
+        label: 'Date',
+        kind: 'date',
+        section: 'Quick Log',
+        placeholder: 'DD/MM/YYYY',
+        helper: 'Filled with today. Clear it if you do not want a date.',
+        autoCapitalize: 'none',
+        prefill: 'today',
+      },
+      {
+        id: 'loggedTime',
+        label: 'Time',
+        kind: 'time',
+        section: 'Quick Log',
+        placeholder: 'HH:MM',
+        helper: 'Filled with the current time. Clear it if you do not want a time.',
+        autoCapitalize: 'none',
+        prefill: 'now-time',
+      },
+    ],
+  },
 ];
 
 const UK_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
@@ -479,9 +537,19 @@ export function readJobType(value: unknown): JobTypeId | null {
   return typeof value === 'string' && isJobTypeId(value) ? value : null;
 }
 
-/** Template key. Missing and unknown values resolve to passive fire. */
-export function resolveJobType(value: unknown): JobTypeId {
-  return readJobType(value) ?? DEFAULT_JOB_TYPE;
+/**
+ * Template key. A stored type wins. An older Quick Log, saved before job types
+ * existed, stays Quick Log. Anything else with no type is passive fire.
+ */
+export function resolveJobType(value: unknown, projectMode?: unknown): JobTypeId {
+  const stored = readJobType(value);
+  if (stored) {
+    return stored;
+  }
+  if (projectMode === 'quick') {
+    return 'quick-log';
+  }
+  return DEFAULT_JOB_TYPE;
 }
 
 export function jobTypeById(id: JobTypeId): JobTypeDefinition {
@@ -493,7 +561,15 @@ export function jobTypeById(id: JobTypeId): JobTypeDefinition {
 }
 
 export function fieldsForJobType(id: JobTypeId): JobField[] {
-  return [...CORE_FIELDS, ...jobTypeById(id).fields];
+  const definition = jobTypeById(id);
+  if (definition.includeCoreFields === false) {
+    return definition.fields;
+  }
+  return [...CORE_FIELDS, ...definition.fields];
+}
+
+export function projectModeFor(id: JobTypeId): 'compliance' | 'quick' {
+  return jobTypeById(id).projectMode ?? 'compliance';
 }
 
 export function todayUkDate(now = new Date()): string {
@@ -509,10 +585,26 @@ export function todayUkDate(now = new Date()): string {
   return `${day}/${month}/${year}`;
 }
 
+export function todayUkTime(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const hour = parts.find((part) => part.type === 'hour')?.value ?? '00';
+  const minute = parts.find((part) => part.type === 'minute')?.value ?? '00';
+  return `${hour}:${minute}`;
+}
+
 export function emptyDraft(id: JobTypeId, now = new Date()): DraftValues {
   const values: DraftValues = {};
   fieldsForJobType(id).forEach((field) => {
-    if (field.id === 'startDate') {
+    if (field.prefill === 'now-time') {
+      values[field.id] = todayUkTime(now);
+      return;
+    }
+    if (field.prefill === 'today' || field.id === 'startDate') {
       values[field.id] = todayUkDate(now);
       return;
     }
@@ -637,21 +729,35 @@ export function validateJobDraft(draft: { jobType: JobTypeId; values: DraftValue
     jobDetails.checkFrequency = frequency;
   }
 
+  const projectMode = projectModeFor(draft.jobType);
+  const typedName = (draft.values.name ?? '').trim();
   return {
     ok: true,
     project: {
-      name: (draft.values.name ?? '').trim(),
+      name: typedName || (projectMode === 'quick' ? quickLogName(draft.values) : ''),
       clientName: (draft.values.clientName ?? '').trim(),
       siteName: (draft.values.siteName ?? '').trim(),
       siteAddress: (draft.values.siteAddress ?? '').trim(),
       jobReference: (draft.values.jobReference ?? '').trim(),
       startDate: (draft.values.startDate ?? '').trim(),
       notes: (draft.values.notes ?? '').trim(),
-      projectMode: 'compliance',
+      projectMode,
       jobType: draft.jobType,
       jobDetails,
     },
   };
+}
+
+function quickLogName(values: DraftValues): string {
+  const address = (values.siteAddress ?? '').trim().replace(/\s+/g, ' ');
+  const when = [(values.startDate ?? '').trim(), (values.loggedTime ?? '').trim()].filter(Boolean).join(' ');
+  if (address) {
+    return address.length > 80 ? `${address.slice(0, 77)}...` : address;
+  }
+  if (when) {
+    return `Quick Log ${when}`;
+  }
+  return 'Quick Log';
 }
 
 export function newProjectRecord(project: ProjectWrite, userId: string) {
@@ -682,11 +788,14 @@ function fieldError(field: JobField, values: DraftValues): string | null {
   if (field.kind === 'boolean') {
     return value === 'yes' || value === 'no' ? null : 'Choose yes or no.';
   }
-  if (field.id === 'siteAddress') {
+  if (field.id === 'siteAddress' && field.strictAddress) {
     return siteAddressError(value);
   }
   if (field.kind === 'date') {
     return parseUkDate(value) ? null : 'Use the date format DD/MM/YYYY.';
+  }
+  if (field.kind === 'time') {
+    return /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? null : 'Use the time format HH:MM.';
   }
   if (field.kind === 'decimal') {
     return parseBuildingHeight(value) ? null : 'Enter the height in metres, such as 12.5.';

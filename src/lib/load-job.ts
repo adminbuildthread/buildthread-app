@@ -60,6 +60,18 @@ function readText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+function readLoggedTime(value: unknown): string {
+  if (!value || typeof value !== 'object') {
+    return '';
+  }
+  return readText((value as { loggedTime?: unknown }).loggedTime);
+}
+
+function withLoggedTime(date: string, details: unknown): string {
+  const time = readLoggedTime(details);
+  return [date, time].filter(Boolean).join(' ');
+}
+
 function errorCode(error: unknown): string {
   return typeof error === 'object' && error !== null && 'code' in error ? String((error as { code: unknown }).code) : '';
 }
@@ -183,7 +195,7 @@ async function loadCachedJob(projectId: string, fallbackName: string | undefined
       offline: true,
       projectName: bundled.projectName || fallbackName || 'Project',
       siteName: bundled.siteName ?? '',
-      jobType: resolveJobType(bundled.jobType),
+      jobType: resolveJobType(bundled.jobType, bundled.projectMode),
     };
   }
 
@@ -239,7 +251,7 @@ async function loadCachedJob(projectId: string, fallbackName: string | undefined
       endDate: project?.endDate || detail?.endDate || '',
       notes: '',
       projectMode: detail?.projectMode === 'quick' || project?.projectMode === 'quick' ? 'quick' : 'compliance',
-      jobType: resolveJobType(project?.jobType),
+      jobType: resolveJobType(project?.jobType, detail?.projectMode === 'quick' || project?.projectMode === 'quick' ? 'quick' : project?.projectMode),
       status: detail?.projectStatus || project?.status || 'active',
       companyName: '',
       companyAddress: '',
@@ -334,11 +346,11 @@ export async function loadJob(projectId: string, fallbackName?: string): Promise
       siteName: readText(projectData.siteName),
       siteAddress: readText(projectData.siteAddress),
       jobReference: readText(projectData.jobReference),
-      startDate: readText(projectData.startDate),
+      startDate: withLoggedTime(readText(projectData.startDate), projectData.jobDetails),
       endDate: readText(projectData.endDate),
       notes: readText(projectData.notes),
       projectMode: projectData.projectMode === 'quick' ? 'quick' : 'compliance',
-      jobType: resolveJobType(projectData.jobType),
+      jobType: resolveJobType(projectData.jobType, projectData.projectMode),
       status: readText(projectData.status) || 'active',
       companyName: company.companyName ?? '',
       companyAddress: company.address ?? '',

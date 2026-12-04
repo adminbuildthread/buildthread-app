@@ -66,7 +66,7 @@ export function subscribeToProjects(
             siteName: readOptional(project.get('siteName')),
             address: readOptional(project.get('siteAddress')) ?? readOptional(project.get('address')),
             jobReference: readOptional(project.get('jobReference')),
-            jobType: resolveJobType(project.get('jobType')),
+            jobType: resolveJobType(project.get('jobType'), project.get('projectMode')),
             locationNames: readStoredNames(project.get('locationNames')),
             projectMode: project.get('projectMode') === 'quick' ? 'quick' : 'compliance',
             pendingCompliance: readPendingCompliance(project.get('pendingCompliance')),

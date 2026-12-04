@@ -120,6 +120,7 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
   };
 
   const visibleFields = fieldsForJobType(jobType).filter((field) => isFieldVisible(field, values));
+  const anyRequired = visibleFields.some((field) => isFieldRequired(field, values));
   const blocks: ReactNode[] = [];
   let lastSection = '';
   visibleFields.forEach((field) => {
@@ -178,7 +179,7 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
             {definition.subtitle}
           </ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            Required fields are marked with *.
+            {anyRequired ? 'Required fields are marked with *.' : 'All of these are optional. You can save now.'}
           </ThemedText>
           {formError ? (
             <View style={styles.banner}>

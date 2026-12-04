@@ -50,16 +50,18 @@ test('a missing job type resolves to passive fire and is not written back', () =
   assert.equal(resolveJobType(null), 'passive-fire');
   assert.equal(resolveJobType('kitchen'), 'passive-fire');
   assert.equal(resolveJobType('fire-doors'), 'fire-doors');
+  assert.equal(resolveJobType(undefined, 'quick'), 'quick-log');
+  assert.equal(resolveJobType('gas', 'quick'), 'gas');
 });
 
 test('every job type is configured once, with the shared site fields', () => {
   assert.deepEqual(
     JOB_TYPES.map((item) => item.id),
-    ['passive-fire', 'fire-doors', 'awaabs-law', 'electrical', 'gas'],
+    ['passive-fire', 'fire-doors', 'awaabs-law', 'electrical', 'gas', 'quick-log'],
   );
   assert.deepEqual(
     JOB_TYPES.map((item) => item.icon),
-    ['fire', 'door', 'water-percent', 'flash', 'gas-cylinder'],
+    ['fire', 'door', 'water-percent', 'flash', 'gas-cylinder', 'chevron-double-right'],
   );
   JOB_TYPES.forEach((item) => {
     assert.ok(item.title.length > 0);
@@ -68,6 +70,9 @@ test('every job type is configured once, with the shared site fields', () => {
     const fields = fieldsForJobType(item.id);
     const ids = fields.map((field) => field.id);
     assert.equal(new Set(ids).size, ids.length, item.id);
+    if (item.includeCoreFields === false) {
+      return;
+    }
     assert.deepEqual(ids.slice(0, 7), [
       'name',
       'clientName',
@@ -324,5 +329,48 @@ test('electrical and gas jobs save their own fields', () => {
     assert.equal(gasService.project.jobDetails.gasJobType, 'service');
     assert.equal(gasService.project.jobDetails.gasSafeNumber, '123456');
     assert.equal(gasService.project.jobDetails.landlord, undefined);
+  }
+});
+
+test('Quick Log can be saved with nothing filled in', () => {
+  const blank = validateJobDraft({
+    jobType: 'quick-log',
+    values: draft('quick-log', { siteAddress: '', jobReference: '', startDate: '', loggedTime: '' }),
+  });
+  assert.equal(blank.ok, true);
+  if (blank.ok) {
+    assert.equal(blank.project.jobType, 'quick-log');
+    assert.equal(blank.project.projectMode, 'quick');
+    assert.equal(blank.project.name, 'Quick Log');
+    assert.equal(blank.project.startDate, '');
+    assert.equal(blank.project.jobDetails.loggedTime, undefined);
+  }
+
+  const noted = validateJobDraft({
+    jobType: 'quick-log',
+    values: draft('quick-log', {
+      siteAddress: 'Side gate',
+      jobReference: 'QL-4',
+      startDate: '04/12/2026',
+      loggedTime: '18:05',
+    }),
+  });
+  assert.equal(noted.ok, true);
+  if (noted.ok) {
+    assert.equal(noted.project.name, 'Side gate');
+    assert.equal(noted.project.siteAddress, 'Side gate');
+    assert.equal(noted.project.jobReference, 'QL-4');
+    assert.equal(noted.project.startDate, '04/12/2026');
+    assert.equal(noted.project.jobDetails.loggedTime, '18:05');
+    assert.equal(noted.project.projectMode, 'quick');
+  }
+
+  const badTime = validateJobDraft({
+    jobType: 'quick-log',
+    values: draft('quick-log', { loggedTime: '25:00' }),
+  });
+  assert.equal(badTime.ok, false);
+  if (!badTime.ok) {
+    assert.match(badTime.errors.loggedTime, /HH:MM/);
   }
 });

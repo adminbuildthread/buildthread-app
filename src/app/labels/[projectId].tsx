@@ -33,6 +33,16 @@ function firstParam(value: string | string[] | undefined): string {
   return Array.isArray(value) ? value[0] ?? '' : value ?? '';
 }
 
+const STAGE_LABEL = { before: 'Before', during: 'During', after: 'After' } as const;
+
+function stagesWithPhotos(photos: LoadedJob['photos'], locationId: string): string {
+  const present = new Set(photos.filter((photo) => photo.locationId === locationId).map((photo) => photo.stage));
+  return (['before', 'during', 'after'] as const)
+    .filter((stage) => present.has(stage))
+    .map((stage) => STAGE_LABEL[stage])
+    .join(' · ');
+}
+
 export default function LabelPrintScreen() {
   const theme = useTheme();
   const params = useLocalSearchParams<{ projectId: string; locationId?: string; name?: string }>();
@@ -98,6 +108,7 @@ export default function LabelPrintScreen() {
     name: location.name,
     itemCode: location.itemCode,
     url: locationRecordUrl(projectId, location.id),
+    stages: job?.projectMode === 'quick' ? stagesWithPhotos(job.photos, location.id) : '',
   }));
   const jobName = [job?.projectName, job?.siteAddress].filter(Boolean).join(' · ');
   const physicalCount = labels.length * (preset ? settings.copies : 1);

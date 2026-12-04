@@ -79,3 +79,19 @@ test('report pages follow the selected size and include every stage photo', () =
   assert.match(html, /<svg/);
   assert.equal(html.split('class="page"').length - 1, pages.length);
 });
+
+test('a Quick Log report lists only stages that have photos', () => {
+  const sample = job([
+    {
+      ...photo('before', '2026-03-15T12:00:00.000Z', 1),
+      importedUnverified: true,
+    },
+  ]);
+  sample.projectMode = 'quick';
+  const html = buildReportHtml(sample, defaultReportSettings);
+  assert.match(html, /Job photo log/);
+  assert.match(html, /Stages: Before\./);
+  assert.match(html, /Imported, unverified/);
+  assert.doesNotMatch(html, /During 1\/3/);
+  assert.doesNotMatch(html, /After 1\/3/);
+});
