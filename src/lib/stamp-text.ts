@@ -37,7 +37,7 @@ export function stampLines(input: StampInput): string[] {
   const lines = [
     formatStampTime(input.deviceCapturedAt, input.imported),
     gps,
-    `Job ${input.jobReference || '—'} · Item ${input.itemCode || '—'}`,
+    `Job ${input.jobReference || '—'} · Item ID ${input.itemCode || '—'}`,
     input.operativeName || 'Operative not named',
   ];
   if (input.imported) {

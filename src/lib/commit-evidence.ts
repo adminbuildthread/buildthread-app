@@ -31,6 +31,7 @@ export type EvidenceDraft = {
   operativeUid: string;
   operativeName: string;
   correctionOf: string | null;
+  sequence: number | null;
   driftMs: number | null;
 };
 
@@ -102,13 +103,16 @@ export async function commitEvidence(draft: EvidenceDraft): Promise<void> {
     itemCode: draft.itemCode,
     jobReference: draft.jobReference,
     correctionOf: draft.correctionOf,
+    ...(draft.sequence ? { sequence: draft.sequence } : {}),
   });
   await writeAudit({
     projectId: draft.projectId,
     action: draft.correctionOf ? 'evidence_correction' : 'evidence_captured',
     summary: draft.correctionOf
       ? `Correction added for ${draft.stage} on item ${draft.itemCode || draft.locationId}.`
-      : `${draft.stage} photo captured for item ${draft.itemCode || draft.locationId}.`,
+      : draft.sequence
+        ? `${draft.stage} photo ${draft.sequence} of 3 captured for item ${draft.itemCode || draft.locationId}.`
+        : `${draft.stage} photo captured for item ${draft.itemCode || draft.locationId}.`,
     locationId: draft.locationId,
     evidenceId: draft.evidenceId,
   });

@@ -29,7 +29,8 @@ service cloud.firestore {
         && data.originalPath is string
         && data.stampedPath is string
         && data.serverCapturedAt == request.time
-        && data.operativeName is string;
+        && data.operativeName is string
+        && (!data.keys().hasAny(['sequence']) || (data.sequence is int && data.sequence >= 1 && data.sequence <= 3));
     }
 
     match /settings/{uid} {

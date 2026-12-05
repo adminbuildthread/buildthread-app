@@ -3,7 +3,7 @@ import { File } from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Ionicons } from '@expo/vector-icons';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
@@ -32,11 +32,16 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { commitEvidence, commitNoteCorrection, readCaptureContext } from '@/lib/commit-evidence';
+import { jobTypeById, readJobType, type JobTypeId } from '@/lib/job-types';
 import {
+  addAnotherPrompt,
   createEvidenceId,
   evidenceObjectPaths,
-  latestEvidenceFor,
+  listStagePhotos,
+  MAX_STAGE_PHOTOS,
+  nextPhotoSequence,
   readEvidence,
+  STAGE_PHOTO_LIMIT_HINT,
   type EvidenceRecord,
 } from '@/lib/evidence-record';
 import { cacheProjectDetail, readCachedProjectDetail } from '@/lib/local-cache';
@@ -64,6 +69,7 @@ type PhotoSlot = {
   importedUnverified?: boolean;
   sha256?: string;
   operativeName?: string;
+  photoIndex: number;
   driftFlag?: boolean | null;
   record?: EvidenceRecord;
 };
@@ -71,6 +77,9 @@ type PhotoSlot = {
 type SelectedPhoto = {
   locationId: string;
   locationName: string;
+  itemCode: string;
+  product: string;
+  batch: string;
   stage: SlotStage;
   photoData: PhotoSlot;
 };
@@ -88,6 +97,7 @@ type ProjectLocation = {
   before: PhotoSlot | null;
   during: PhotoSlot | null;
   after: PhotoSlot | null;
+  shots: Record<SlotStage, PhotoSlot[]>;
 };
 
 const SLOT_STAGES: { key: SlotStage; label: string }[] = [
@@ -155,6 +165,7 @@ function readSlot(value: unknown): PhotoSlot | null {
     capturedAt: readText(record.capturedAt),
     location: location && typeof location === 'object' ? (location as GpsPoint) : null,
     note: readText(record.note),
+    photoIndex: 1,
   };
 }
 
@@ -197,6 +208,7 @@ async function readProjectFields(projectId: string): Promise<{
   status: ProjectStatus;
   endDate: string;
   jobReference: string;
+  jobType: JobTypeId | null;
 }> {
   const [{ doc, getDoc }, { getDb }] = await Promise.all([
     import('@/lib/firestore'),
@@ -209,6 +221,7 @@ async function readProjectFields(projectId: string): Promise<{
     status,
     endDate: typeof data?.endDate === 'string' ? data.endDate : '',
     jobReference: typeof data?.jobReference === 'string' ? data.jobReference : '',
+    jobType: readJobType(data?.jobType),
   };
 }
 
@@ -251,19 +264,27 @@ function slotLocked(stage: SlotStage, location: ProjectLocation, isQuick: boolea
 
 export default function ProjectDetailsScreen() {
   const theme = useTheme();
-  const { id: idParam, name: nameParam } = useLocalSearchParams<{ id: string; name?: string }>();
+  const { id: idParam, name: nameParam, locationId: locationIdParam } = useLocalSearchParams<{
+    id: string;
+    name?: string;
+    locationId?: string;
+  }>();
   const id = firstParam(idParam);
   const name = firstParam(nameParam);
+  const focusLocationId = firstParam(locationIdParam);
   const isNewProject = id === 'new';
   const title = isNewProject ? 'Start New Project' : name || 'Project';
   const scrollRef = useRef<{ scrollTo: (options: { y: number; animated?: boolean }) => void } | null>(null);
   const listOffsetRef = useRef(0);
-  const pendingFocusId = useRef<string | null>(null);
+  const pendingFocusId = useRef<string | null>(focusLocationId || null);
+  const cardOffsets = useRef<Record<string, number>>({});
+  const [highlightId, setHighlightId] = useState<string | null>(focusLocationId || null);
   const [latestAddedId, setLatestAddedId] = useState<string | null>(null);
   const [locations, setLocations] = useState<ProjectLocation[]>([]);
   const [locationsLoaded, setLocationsLoaded] = useState(false);
   const [locationsError, setLocationsError] = useState<string | null>(null);
   const [projectMode, setProjectMode] = useState<ProjectMode | null>(null);
+  const [jobType, setJobType] = useState<JobTypeId | null>(null);
   const [projectStatus, setProjectStatus] = useState<ProjectStatus>('active');
   const [endDate, setEndDate] = useState('');
   const [jobReference, setJobReference] = useState('');
@@ -287,7 +308,6 @@ export default function ProjectDetailsScreen() {
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [cameraTarget, setCameraTarget] = useState<{ locationId: string; stage: SlotStage } | null>(null);
   const [isAddingLocation, setIsAddingLocation] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const [queuedPhotos, setQueuedPhotos] = useState<QueuedPhoto[]>([]);
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<SelectedPhoto | null>(null);
@@ -363,52 +383,112 @@ export default function ProjectDetailsScreen() {
   }, [id, isNewProject]);
 
   const displayLocation = useCallback((location: ProjectLocation): ProjectLocation => {
-    const slot = (stage: SlotStage): PhotoSlot | null => {
-      const pending = queuedPhotos.find((item) => item.locationId === location.id && item.stage === stage);
-      if (pending) {
-        return {
-          downloadUrl: pending.stampedUri,
-          capturedAt: pending.deviceCapturedAt ?? undefined,
-          location:
-            pending.latitude != null && pending.longitude != null
-              ? { latitude: pending.latitude, longitude: pending.longitude }
-              : null,
-          note: pending.note,
-          pending: true,
-          queueId: pending.id,
-          importedUnverified: pending.source === 'imported',
-          sha256: pending.originalSha256,
-          operativeName: pending.operativeName,
-        };
-      }
-      const record = latestEvidenceFor(evidence, location.id, stage);
-      if (record) {
-        return {
-          downloadUrl: record.stampedUrl || record.originalUrl,
-          capturedAt: record.deviceCapturedAt ?? undefined,
-          serverCapturedAt: record.serverCapturedAt ?? undefined,
-          location:
-            record.latitude != null && record.longitude != null
-              ? { latitude: record.latitude, longitude: record.longitude }
-              : null,
-          note: record.note,
-          evidenceId: record.id,
-          importedUnverified: record.importedUnverified,
-          sha256: record.originalSha256,
-          operativeName: record.operativeName,
-          driftFlag: record.clockDriftFlag,
+    const shotsFor = (stage: SlotStage): PhotoSlot[] => {
+      const records = evidence.filter((record) => record.locationId === location.id && record.stage === stage);
+      const queued = queuedPhotos.filter(
+        (item) => item.locationId === location.id && item.stage === stage && !records.some((record) => record.id === item.evidenceId),
+      );
+      const combined = [
+        ...records.map((record) => ({
+          kind: 'record' as const,
+          id: record.id,
+          correctionOf: record.correctionOf,
+          sequence: record.sequence,
+          deviceCapturedAt: record.deviceCapturedAt,
+          serverCapturedAt: record.serverCapturedAt,
           record,
-        };
+        })),
+        ...queued.map((item) => ({
+          kind: 'queued' as const,
+          id: item.evidenceId,
+          correctionOf: item.correctionOf,
+          sequence: item.sequence ?? null,
+          deviceCapturedAt: item.deviceCapturedAt,
+          serverCapturedAt: null,
+          queued: item,
+        })),
+      ];
+      const listed = listStagePhotos(combined);
+      if (listed.length > 0) {
+        return listed.map(({ index, photo }) => {
+          if (photo.kind === 'queued') {
+            const pending = photo.queued;
+            return {
+              downloadUrl: pending.stampedUri,
+              capturedAt: pending.deviceCapturedAt ?? undefined,
+              location:
+                pending.latitude != null && pending.longitude != null
+                  ? { latitude: pending.latitude, longitude: pending.longitude }
+                  : null,
+              note: pending.note,
+              pending: true,
+              queueId: pending.id,
+              evidenceId: pending.evidenceId,
+              importedUnverified: pending.source === 'imported',
+              sha256: pending.originalSha256,
+              operativeName: pending.operativeName,
+              photoIndex: index,
+            };
+          }
+          const record = photo.record;
+          return {
+            downloadUrl: record.stampedUrl || record.originalUrl,
+            capturedAt: record.deviceCapturedAt ?? undefined,
+            serverCapturedAt: record.serverCapturedAt ?? undefined,
+            location:
+              record.latitude != null && record.longitude != null
+                ? { latitude: record.latitude, longitude: record.longitude }
+                : null,
+            note: record.note,
+            evidenceId: record.id,
+            importedUnverified: record.importedUnverified,
+            sha256: record.originalSha256,
+            operativeName: record.operativeName,
+            driftFlag: record.clockDriftFlag,
+            photoIndex: index,
+            record,
+          };
+        });
       }
-      return location[stage];
+      const legacy = location[stage];
+      return legacy ? [{ ...legacy, photoIndex: 1 }] : [];
+    };
+    const shots = {
+      before: shotsFor('before'),
+      during: shotsFor('during'),
+      after: shotsFor('after'),
     };
     return {
       ...location,
-      before: slot('before'),
-      during: slot('during'),
-      after: slot('after'),
+      shots,
+      before: shots.before[0] ?? null,
+      during: shots.during[0] ?? null,
+      after: shots.after[0] ?? null,
     };
   }, [evidence, queuedPhotos]);
+
+  const reservedStagePhotos = useRef<Record<string, number>>({});
+  const stagePhotoCount = useCallback(
+    (location: ProjectLocation, stage: SlotStage) => {
+      const shown = displayLocation(location).shots[stage].length;
+      const reserved = reservedStagePhotos.current[`${location.id}:${stage}`] ?? 0;
+      return Math.max(shown, reserved);
+    },
+    [displayLocation],
+  );
+
+  useEffect(() => {
+    locations.forEach((location) => {
+      const shown = displayLocation(location);
+      (['before', 'during', 'after'] as const).forEach((stage) => {
+        const key = `${location.id}:${stage}`;
+        const reserved = reservedStagePhotos.current[key];
+        if (reserved != null && shown.shots[stage].length >= reserved) {
+          delete reservedStagePhotos.current[key];
+        }
+      });
+    });
+  }, [displayLocation, evidence, locations, queuedPhotos]);
 
   useEffect(() => {
     if (!id || isNewProject) {
@@ -447,6 +527,7 @@ export default function ProjectDetailsScreen() {
                 before: readSlot(data.before),
                 during: readSlot(data.during),
                 after: readSlot(data.after),
+                shots: { before: [], during: [], after: [] },
               };
             });
             setLocations(nextLocations);
@@ -552,6 +633,7 @@ export default function ProjectDetailsScreen() {
   useEffect(() => {
     if (!id || isNewProject) {
       setProjectMode(null);
+      setJobType(null);
       return;
     }
 
@@ -563,12 +645,14 @@ export default function ProjectDetailsScreen() {
           setProjectStatus(fields.status);
           setEndDate(fields.endDate);
           setJobReference(fields.jobReference);
+          setJobType(fields.jobType);
         }
       })
       .catch(() => {
         if (active) {
           setProjectMode('compliance');
           setProjectStatus('active');
+          setJobType(null);
         }
       });
 
@@ -652,6 +736,10 @@ export default function ProjectDetailsScreen() {
     const location = locations.find((item) => item.id === locationId);
     if (location?.archived || projectStatus === 'archived') {
       Alert.alert('This record is archived', 'Archived work keeps its photos and does not take new ones.');
+      return;
+    }
+    if (!correctionOf && location && stagePhotoCount(location, stage) >= MAX_STAGE_PHOTOS) {
+      Alert.alert('3 photos already', STAGE_PHOTO_LIMIT_HINT);
       return;
     }
     correctionRef.current = correctionOf;
@@ -830,6 +918,9 @@ export default function ProjectDetailsScreen() {
       const userId = requireUserId();
       const evidenceId = createEvidenceId();
       const paths = evidenceObjectPaths(userId, id, job.locationId, evidenceId);
+      const place = locations.find((item) => item.id === job.locationId);
+      const takenBefore = place ? stagePhotoCount(place, job.stage) : 0;
+      const sequence = job.correctionOf ? null : nextPhotoSequence(takenBefore);
       const stampedBytes = decodeBase64(await new File(stampedUri).base64());
       const NetInfo = await import('@react-native-community/netinfo');
       const connection = await NetInfo.fetch();
@@ -859,11 +950,13 @@ export default function ProjectDetailsScreen() {
         operativeUid: userId,
         operativeName: job.lines[job.lines.length - 1] || 'Operative',
         correctionOf: job.correctionOf,
+        sequence,
         syncError: null,
       };
+      let savedOffline = false;
       const saveOffline = async () => {
         await enqueuePhoto(queueItem);
-        Alert.alert('Saved offline', 'Saved on this phone. It will sync when you are online. Use Sync Now if it needs a retry.');
+        savedOffline = true;
       };
       if (offline) {
         await saveOffline();
@@ -892,6 +985,7 @@ export default function ProjectDetailsScreen() {
             operativeUid: userId,
             operativeName: queueItem.operativeName,
             correctionOf: job.correctionOf,
+            sequence,
             driftMs: null,
           });
         } catch (error) {
@@ -908,6 +1002,19 @@ export default function ProjectDetailsScreen() {
         );
       }
       setCaptureError(null);
+      if (sequence) {
+        reservedStagePhotos.current[`${job.locationId}:${job.stage}`] = sequence;
+      }
+      const prompt = sequence ? addAnotherPrompt(sequence) : null;
+      const offlineNote = savedOffline ? 'Saved on this phone. It will sync when you are online. ' : '';
+      if (prompt) {
+        Alert.alert(prompt, `${offlineNote}You can keep up to 3 photos for this stage.`, [
+          { text: 'No, Done', style: 'cancel' },
+          { text: 'Yes', onPress: () => choosePhotoSource(job.locationId, job.stage) },
+        ]);
+      } else if (savedOffline) {
+        Alert.alert('Saved offline', 'Saved on this phone. It will sync when you are online. Use Sync Now if it needs a retry.');
+      }
     } catch (error) {
       const message = uploadErrorMessage(error);
       setCaptureError(message);
@@ -1013,14 +1120,17 @@ export default function ProjectDetailsScreen() {
     }
   };
 
-  const openPhoto = (location: ProjectLocation, stage: SlotStage) => {
-    const photo = location[stage];
+  const openPhoto = (location: ProjectLocation, stage: SlotStage, index = 0) => {
+    const photo = location.shots?.[stage]?.[index] ?? location[stage];
     if (!photo) {
       return;
     }
     setSelectedPhoto({
       locationId: location.id,
       locationName: location.name,
+      itemCode: location.itemCode,
+      product: location.product,
+      batch: location.batch,
       stage,
       photoData: photo,
     });
@@ -1103,24 +1213,6 @@ export default function ProjectDetailsScreen() {
     }
   };
 
-  const exportReport = async () => {
-    if (!id || isNewProject || isExporting) {
-      return;
-    }
-    setIsExporting(true);
-    try {
-      const { exportProjectReport } = await import('@/utils/pdfReport');
-      await exportProjectReport({ id, name });
-    } catch (error) {
-      Alert.alert(
-        'Could not export report',
-        error instanceof Error && error.message ? error.message : 'Could not create the PDF report.',
-      );
-    } finally {
-      setIsExporting(false);
-    }
-  };
-
   const confirmComplete = async (reason: string | null) => {
     if (!id || isNewProject || isUpdatingStatus) {
       return;
@@ -1188,6 +1280,19 @@ export default function ProjectDetailsScreen() {
     }
   };
 
+  useEffect(() => {
+    if (!focusLocationId) {
+      return;
+    }
+    pendingFocusId.current = focusLocationId;
+    setHighlightId(focusLocationId);
+    const y = cardOffsets.current[focusLocationId];
+    if (typeof y === 'number') {
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - Spacing.two), animated: true });
+      pendingFocusId.current = null;
+    }
+  }, [focusLocationId, locations]);
+
   return (
     <ThemedView style={styles.screen}>
       <Stack.Screen options={{ title, headerShadowVisible: false }} />
@@ -1202,7 +1307,7 @@ export default function ProjectDetailsScreen() {
           <View style={styles.body}>
             <View style={styles.metaRow}>
               <ThemedText type="small" themeColor="textSecondary">
-                {isNewProject ? 'New project' : isQuick ? 'Quick Log' : 'Compliance Job'}
+                {isNewProject ? 'New project' : isQuick ? 'Quick Log' : jobType ? jobTypeById(jobType).title : 'Compliance Job'}
               </ThemedText>
               {isNewProject ? null : (
                 <View style={[styles.statusPill, projectStatus === 'active' ? styles.statusPillActive : styles.statusPillComplete]}>
@@ -1220,7 +1325,7 @@ export default function ProjectDetailsScreen() {
                   .filter((item) => item.syncError)
                   .map((item) => (
                     <Text key={item.id} style={styles.offlineBannerLabel}>
-                      Sync failed for {item.itemCode || item.stage}: {item.syncError}
+                      Sync failed for {item.itemCode ? `Item ID ${item.itemCode}` : item.stage}: {item.syncError}
                     </Text>
                   ))}
               </View>
@@ -1245,12 +1350,13 @@ export default function ProjectDetailsScreen() {
             <View style={styles.actionRow}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: isNewProject || isExporting }}
-                disabled={isNewProject || isExporting}
-                onPress={() => void exportReport()}
-                style={[styles.exportButton, { borderColor: theme.backgroundSelected }, (isNewProject || isExporting) && styles.buttonDisabled]}>
-                {isExporting ? <ActivityIndicator color={theme.text} /> : null}
-                <Text style={[styles.exportLabel, { color: theme.text }]}>{isExporting ? 'Exporting' : 'Export PDF'}</Text>
+                accessibilityState={{ disabled: isNewProject }}
+                disabled={isNewProject}
+                onPress={() =>
+                  router.push({ pathname: '/report/[projectId]', params: { projectId: id, name: title } })
+                }
+                style={[styles.exportButton, { borderColor: theme.backgroundSelected }, isNewProject && styles.buttonDisabled]}>
+                <Text style={[styles.exportLabel, { color: theme.text }]}>Job Report</Text>
               </Pressable>
               {isNewProject || projectStatus === 'archived' ? null : (
                 <Pressable
@@ -1272,6 +1378,14 @@ export default function ProjectDetailsScreen() {
             </View>
             <Pressable
               accessibilityRole="button"
+              accessibilityState={{ disabled: isNewProject || locations.length === 0 }}
+              disabled={isNewProject || locations.length === 0}
+              onPress={() => router.push({ pathname: '/labels/[projectId]', params: { projectId: id, name: title } })}
+              style={[styles.exportButton, { borderColor: theme.backgroundSelected }, (isNewProject || locations.length === 0) && styles.buttonDisabled]}>
+              <Text style={[styles.exportLabel, { color: theme.text }]}>Print QR Labels</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               accessibilityState={{ disabled: isNewProject || isAddingLocation || projectStatus === 'archived' }}
               disabled={isNewProject || isAddingLocation || projectStatus === 'archived'}
               onPress={addLocation}
@@ -1280,6 +1394,9 @@ export default function ProjectDetailsScreen() {
               <Text style={styles.addLabel}>{isAddingLocation ? 'Adding' : 'Add Location'}</Text>
             </Pressable>
             {locationsError ? <Text style={styles.errorText}>{locationsError}</Text> : null}
+            {highlightId && locationsLoaded && !locations.some((location) => location.id === highlightId) ? (
+              <Text style={styles.errorText}>No location on this job matches that label. It may have been removed.</Text>
+            ) : null}
             {locations.length === 0 && !locationsError ? (
               <ThemedText type="small" themeColor="textSecondary">
                 {isNewProject
@@ -1300,15 +1417,17 @@ export default function ProjectDetailsScreen() {
               <Fragment key={location.id}>
               <View
                 onLayout={(event) => {
+                  const y = listOffsetRef.current + event.nativeEvent.layout.y;
+                  cardOffsets.current[location.id] = y;
                   if (pendingFocusId.current !== location.id) {
                     return;
                   }
-                  const y = listOffsetRef.current + event.nativeEvent.layout.y;
                   pendingFocusId.current = null;
                   requestAnimationFrame(() => {
                     scrollRef.current?.scrollTo({ y: Math.max(0, y - Spacing.two), animated: true });
                   });
-                }}>
+                }}
+                style={highlightId === location.id ? styles.focusedLocation : undefined}>
               <LocationCard
                 location={shown}
                 isQuick={isQuick}
@@ -1324,7 +1443,7 @@ export default function ProjectDetailsScreen() {
                 }
                 onDelete={() => deleteLocation(location.id, shown.name)}
                 onCapture={(stage) => choosePhotoSource(location.id, stage)}
-                onOpen={(stage) => openPhoto(shown, stage)}
+                onOpen={(stage, index) => openPhoto(shown, stage, index)}
                 onReminder={(stage) =>
                   setReminderTarget({ locationId: location.id, locationName: shown.name, stage })
                 }
@@ -1468,7 +1587,7 @@ export default function ProjectDetailsScreen() {
                 <>
                   <View style={styles.viewerHeader}>
                     <Text style={styles.viewerHeading}>
-                      {selectedPhoto.locationName} • {stageLabel(selectedPhoto.stage)}
+                      {selectedPhoto.locationName} • {stageLabel(selectedPhoto.stage)} • {selectedPhoto.photoData.photoIndex}/3
                     </Text>
                     <Pressable accessibilityRole="button" onPress={closePhoto} style={styles.viewerClose}>
                       <Text style={styles.viewerCloseLabel}>Close</Text>
@@ -1515,6 +1634,11 @@ export default function ProjectDetailsScreen() {
                         </SafeAreaView>
                       </View>
                     </Modal>
+                    <View style={styles.viewerFacts}>
+                      <ViewerFact label="Item ID" value={selectedPhoto.itemCode} />
+                      <ViewerFact label="Product" value={selectedPhoto.product} />
+                      <ViewerFact label="Batch" value={selectedPhoto.batch} />
+                    </View>
                     <View style={styles.viewerMeta}>
                       {selectedPhoto.photoData.importedUnverified ? (
                         <Text style={styles.viewerMetaText}>Imported, unverified</Text>
@@ -1577,6 +1701,28 @@ export default function ProjectDetailsScreen() {
                       {isSavingNote ? <ActivityIndicator color="#FFFFFF" /> : null}
                       <Text style={styles.viewerButtonLabel}>{isSavingNote ? 'Saving' : 'Save Note'}</Text>
                     </Pressable>
+                    {(() => {
+                      const openLocation = locations.find((item) => item.id === selectedPhoto.locationId);
+                      const stageCount = openLocation ? stagePhotoCount(openLocation, selectedPhoto.stage) : selectedPhoto.photoData.photoIndex;
+                      const full = stageCount >= MAX_STAGE_PHOTOS;
+                      return (
+                        <>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ disabled: full }}
+                            disabled={full}
+                            onPress={() => {
+                              const target = selectedPhoto;
+                              closePhoto();
+                              choosePhotoSource(target.locationId, target.stage);
+                            }}
+                            style={[styles.viewerSecondary, full && styles.buttonDisabled]}>
+                            <Text style={styles.viewerSecondaryLabel}>Add another photo</Text>
+                          </Pressable>
+                          {full ? <Text style={styles.viewerHint}>{STAGE_PHOTO_LIMIT_HINT}</Text> : null}
+                        </>
+                      );
+                    })()}
                     <Pressable
                       accessibilityRole="button"
                       onPress={() =>
@@ -1617,11 +1763,13 @@ function LocationCard({
   onSaveDetails: (details: { name: string; itemCode: string; product: string; batch: string }) => void;
   onDelete: () => void;
   onCapture: (stage: SlotStage) => void;
-  onOpen: (stage: SlotStage) => void;
+  onOpen: (stage: SlotStage, index: number) => void;
   onReminder: (stage: 'during' | 'after') => void;
   reminderLabel: (stage: 'during' | 'after') => string | null;
 }) {
   const theme = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const stackDetails = width < 390 || fontScale >= 1.25;
   const [name, setName] = useState(location.name);
   const [itemCode, setItemCode] = useState(location.itemCode);
   const [product, setProduct] = useState(location.product);
@@ -1672,7 +1820,13 @@ function LocationCard({
           <View style={styles.progressBadge}>
             <Text style={styles.progressLabel}>Archived</Text>
           </View>
-        ) : isQuick ? null : progress === 3 ? (
+        ) : isQuick ? (
+          progress > 0 ? (
+            <View style={[styles.progressBadge, styles.progressComplete]}>
+              <Text style={[styles.progressLabel, styles.progressCompleteLabel]}>Complete</Text>
+            </View>
+          ) : null
+        ) : progress === 3 ? (
           <View style={[styles.progressBadge, styles.progressComplete]}>
             <Text style={[styles.progressLabel, styles.progressCompleteLabel]}>Complete</Text>
           </View>
@@ -1690,48 +1844,66 @@ function LocationCard({
           <Ionicons name="trash-outline" size={18} color="#B42318" />
         </Pressable>
       </View>
-      <View style={styles.detailRow}>
-        <TextInput
+      <View style={[styles.detailRow, stackDetails && styles.detailRowStacked]}>
+        <DetailField
+          label="Item ID"
           value={itemCode}
           onChangeText={setItemCode}
           onEndEditing={() => saveDetails()}
-          placeholder="Item ID"
-          placeholderTextColor={theme.textSecondary}
-          style={[styles.detailInput, { color: theme.text, borderColor: theme.backgroundSelected }]}
+          placeholder="e.g. FS-001"
+          stacked={stackDetails}
         />
-        <TextInput
+        <DetailField
+          label="Product"
           value={product}
           onChangeText={setProduct}
           onEndEditing={() => saveDetails()}
-          placeholder="Product"
-          placeholderTextColor={theme.textSecondary}
-          style={[styles.detailInput, { color: theme.text, borderColor: theme.backgroundSelected }]}
+          placeholder="e.g. Hilti CFS-S"
+          stacked={stackDetails}
         />
-        <TextInput
+        <DetailField
+          label="Batch"
           value={batch}
           onChangeText={setBatch}
           onEndEditing={() => saveDetails()}
-          placeholder="Batch"
-          placeholderTextColor={theme.textSecondary}
-          style={[styles.detailInput, { color: theme.text, borderColor: theme.backgroundSelected }]}
+          placeholder="e.g. B2041"
+          stacked={stackDetails}
         />
       </View>
       <View style={styles.slots}>
         {SLOT_STAGES.map((stage) => {
-          const photo = location[stage.key];
+          const photos = location.shots?.[stage.key] ?? [];
           const locked = location.archived || slotLocked(stage.key, location, isQuick);
           const isUploading = uploadingStage === stage.key;
+          if (photos.length === 0) {
+            return (
+              <PhotoSlotView
+                key={stage.key}
+                label={stage.label}
+                photo={null}
+                locked={locked}
+                isUploading={isUploading}
+                showGps={!isQuick}
+                onPress={() => onCapture(stage.key)}
+                onOpen={() => onOpen(stage.key, 0)}
+              />
+            );
+          }
           return (
-            <PhotoSlotView
-              key={stage.key}
-              label={stage.label}
-              photo={photo}
-              locked={locked}
-              isUploading={isUploading}
-              showGps={!isQuick}
-              onPress={() => onCapture(stage.key)}
-              onOpen={() => onOpen(stage.key)}
-            />
+            <View key={stage.key} style={styles.slot}>
+              <Text style={[styles.slotLabel, { color: theme.textSecondary }]}>{stage.label}</Text>
+              {photos.map((photo, index) => (
+                <TouchableOpacity
+                  key={photo.evidenceId ?? photo.queueId ?? `${stage.key}-${index}`}
+                  accessibilityRole="imagebutton"
+                  accessibilityLabel={`${stage.label} photo ${photo.photoIndex} of 3`}
+                  onPress={() => onOpen(stage.key, index)}
+                  style={styles.shot}>
+                  <Image source={{ uri: photo.downloadUrl }} style={styles.shotImage} contentFit="cover" />
+                  <Text style={styles.shotIndex}>{photo.photoIndex}/3</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           );
         })}
       </View>
@@ -1754,6 +1926,50 @@ function LocationCard({
               </Pressable>
             );
           })}
+    </View>
+  );
+}
+
+function DetailField({
+  label,
+  value,
+  onChangeText,
+  onEndEditing,
+  placeholder,
+  stacked,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  onEndEditing: () => void;
+  placeholder: string;
+  stacked: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.detailField, stacked && styles.detailFieldStacked]}>
+      <Text style={[styles.detailLabel, { color: theme.textSecondary }]} maxFontSizeMultiplier={2}>
+        {label}
+      </Text>
+      <TextInput
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={onChangeText}
+        onEndEditing={onEndEditing}
+        placeholder={placeholder}
+        placeholderTextColor={theme.textSecondary}
+        maxFontSizeMultiplier={2}
+        style={[styles.detailInput, { color: theme.text, borderColor: theme.backgroundSelected }]}
+      />
+    </View>
+  );
+}
+
+function ViewerFact({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.viewerFact}>
+      <Text style={styles.detailLabel}>{label}</Text>
+      <Text style={styles.viewerFactValue}>{value.trim() || '—'}</Text>
     </View>
   );
 }
@@ -2038,6 +2254,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
+  focusedLocation: {
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: '#208AEF',
+  },
   list: {
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.three,
@@ -2055,15 +2276,47 @@ const styles = StyleSheet.create({
   },
   detailRow: {
     flexDirection: 'row',
-    gap: Spacing.one,
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+  },
+  detailRowStacked: {
+    flexDirection: 'column',
+  },
+  detailField: {
+    flexGrow: 1,
+    flexBasis: '28%',
+    minWidth: 96,
+    gap: 4,
+  },
+  detailFieldStacked: {
+    flexBasis: '100%',
+    width: '100%',
+  },
+  detailLabel: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
   },
   detailInput: {
-    flex: 1,
-    minHeight: 36,
+    minHeight: 44,
     borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 8,
+    fontSize: 16,
+  },
+  shot: {
+    gap: 4,
+  },
+  shotImage: {
+    width: '100%',
+    height: 72,
+    borderRadius: 12,
+  },
+  shotIndex: {
     fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: '#208AEF',
   },
   importedBadge: {
     position: 'absolute',
@@ -2296,6 +2549,27 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.two,
+  },
+  viewerFacts: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.three,
+  },
+  viewerFact: {
+    minWidth: 96,
+    flexGrow: 1,
+    gap: 2,
+  },
+  viewerFactValue: {
+    color: '#11181C',
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  viewerHint: {
+    color: '#667085',
+    fontSize: 13,
+    lineHeight: 18,
   },
   viewerMeta: {
     gap: Spacing.one,
