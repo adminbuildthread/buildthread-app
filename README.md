@@ -6,15 +6,39 @@ The icon and splash in `assets/images/` are placeholders (a “BT” mark on blu
 
 ## Firebase config
 
-The app reads Firebase from `EXPO_PUBLIC_FIREBASE_*` variables. Real values stay out of git.
+The app reads Firebase from `EXPO_PUBLIC_FIREBASE_*` variables. Real values stay out of git. Copy `.env.example` to `.env.local` and paste the web app config from Firebase console → Project settings → Your apps. The dev server copies those values into the Expo manifest so Expo Go can read them.
 
-1. Copy `.env.example` to `.env.local`.
-2. Paste the web app config from Firebase console → Project settings → Your apps.
-3. Start the app with `npx expo start`.
+Required in `.env.local`:
+
+- `EXPO_PUBLIC_FIREBASE_API_KEY`
+- `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`
+- `EXPO_PUBLIC_FIREBASE_PROJECT_ID`
+- `EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET`
+- `EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`
+- `EXPO_PUBLIC_FIREBASE_APP_ID`
+
+Leave `EXPO_PUBLIC_FIREBASE_DATABASE_ID` blank to use the `(default)` database. If any required key is missing, the sign-in screen lists it.
+
+### Expo Go on Windows
+
+From a fresh clone, in PowerShell or Command Prompt:
+
+```bash
+npm install
+copy .env.example .env.local
+```
+
+Edit `.env.local` and save it as UTF-8 (in Notepad: Save as → UTF-8). Fill in the six required keys above. Then:
+
+```bash
+npx expo start -c --go
+```
+
+Scan the QR code with Expo Go on Android, or the Camera app on iOS. After you change `.env.local`, stop the server and run `npx expo start -c --go` again.
 
 ### EAS environment variables
 
-Store builds do not see `.env.local`. Set the same variables on the EAS project for the `development`, `preview`, and `production` environments. Create them as plain text variables, not secrets, because Expo inlines `EXPO_PUBLIC_*` into the client bundle.
+Store builds do not see `.env.local`. Set the same variables on the EAS project for the `development`, `preview`, and `production` environments. The build reads them while it evaluates `app.config.js`, and Metro inlines `EXPO_PUBLIC_*` into the client bundle. Plain text is the right visibility, because these values ship in the app. A variable already stored as a secret is still available to that build step.
 
 ```bash
 npx eas-cli env:create --name EXPO_PUBLIC_FIREBASE_API_KEY --value "<from Firebase console>" --environment production --visibility plaintext

@@ -16,6 +16,7 @@ import { ThemedView } from '@/components/themed-view';
 import { privacyPolicyUrl } from '@/constants/legal';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { firebaseConfigError } from '@/lib/firebase-config';
 import { openExternalUrl } from '@/lib/open-url';
 import { passwordIssue } from '@/lib/password';
 
@@ -52,8 +53,12 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const setupError = firebaseConfigError();
 
   const submit = async () => {
+    if (setupError) {
+      return;
+    }
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password || isSubmitting) {
       setErrorMessage(!trimmedEmail ? 'Enter your email address.' : 'Enter your password.');
@@ -100,6 +105,7 @@ export default function LoginScreen() {
             <ThemedText type="small" themeColor="textSecondary">
               Use the email and password for this BuildThread account.
             </ThemedText>
+            {setupError ? <Text style={styles.error}>{setupError}</Text> : null}
 
             <View style={[styles.toggle, { backgroundColor: theme.backgroundElement }]}>
               <Pressable
@@ -142,17 +148,17 @@ export default function LoginScreen() {
               placeholderTextColor={theme.textSecondary}
               style={[styles.input, { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.backgroundSelected }]}
             />
-            {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
+            {errorMessage && !setupError ? <Text style={styles.error}>{errorMessage}</Text> : null}
 
             <Pressable accessibilityRole="link" onPress={() => void openExternalUrl(privacyPolicyUrl())}>
               <Text style={styles.privacy}>Privacy policy</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ disabled: isSubmitting }}
-              disabled={isSubmitting}
+              accessibilityState={{ disabled: isSubmitting || setupError != null }}
+              disabled={isSubmitting || setupError != null}
               onPress={() => void submit()}
-              style={[styles.submit, isSubmitting && styles.submitDisabled]}>
+              style={[styles.submit, (isSubmitting || setupError) && styles.submitDisabled]}>
               {isSubmitting ? <ActivityIndicator color="#FFFFFF" /> : null}
               <Text style={styles.submitLabel}>
                 {isSubmitting ? 'Please wait' : mode === 'create' ? 'Create Account' : 'Sign In'}

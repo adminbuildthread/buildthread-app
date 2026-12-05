@@ -2,7 +2,7 @@ import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import { getFirestore, initializeFirestore, persistentLocalCache, type Firestore } from 'firebase/firestore';
 import { Platform } from 'react-native';
 
-import { readFirebaseOptions, readFirestoreDatabaseId } from '@/lib/firebase-config';
+import { firebaseConfigError, readFirebaseOptions, readFirestoreDatabaseId } from '@/lib/firebase-config';
 
 let firestore: Firestore | undefined;
 
@@ -10,7 +10,8 @@ export function getFirebaseApp(): FirebaseApp {
   const options = readFirebaseOptions();
   if (!options) {
     throw new Error(
-      'Firebase is not configured. Add the EXPO_PUBLIC_FIREBASE_* values from your web app to .env.local.',
+      firebaseConfigError() ??
+        'Firebase is not configured. Add the EXPO_PUBLIC_FIREBASE_* values from your web app to .env.local.',
     );
   }
 
