@@ -20,22 +20,31 @@ export function getFirebaseApp(): FirebaseApp {
 
 export function getDb(): Firestore {
   if (!firestore) {
-    const app = getFirebaseApp();
-    const databaseId = readFirestoreDatabaseId();
-    // IndexedDB persistence is available on web. Native offline evidence uses the
-    // on-device photo queue and the last cached project snapshot.
-    if (Platform.OS === 'web') {
-      try {
-        firestore = databaseId
-          ? initializeFirestore(app, { localCache: persistentLocalCache() }, databaseId)
-          : initializeFirestore(app, { localCache: persistentLocalCache() });
-        return firestore;
-      } catch {
-        // Fall through when Firestore was already started without persistence.
-      }
-    }
-    firestore = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+    firestore = openFirestore(getFirebaseApp(), readFirestoreDatabaseId());
   }
 
   return firestore;
+}
+
+function openFirestore(app: FirebaseApp, databaseId: string | undefined): Firestore {
+  // IndexedDB persistence is available on web. Native offline evidence uses the
+  // on-device photo queue and the last cached project snapshot.
+  if (Platform.OS === 'web') {
+    try {
+      return databaseId
+        ? initializeFirestore(app, { localCache: persistentLocalCache() }, databaseId)
+        : initializeFirestore(app, { localCache: persistentLocalCache() });
+    } catch {
+      return databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+    }
+  }
+
+  // Expo leaves Firestore's streaming connection open, so addDoc never settles
+  // and every job type stays on "Creating". Long polling uses a normal request.
+  try {
+    const settings = { experimentalForceLongPolling: true };
+    return databaseId ? initializeFirestore(app, settings, databaseId) : initializeFirestore(app, settings);
+  } catch {
+    return databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+  }
 }

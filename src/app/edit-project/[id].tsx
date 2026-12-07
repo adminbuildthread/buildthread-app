@@ -17,7 +17,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { formatUkDate, parseUkDate } from '@/lib/job-types';
 import { useTheme } from '@/hooks/use-theme';
+
+function normaliseDate(value: string): string {
+  const trimmed = value.trim();
+  const parsed = parseUkDate(trimmed);
+  return parsed ? formatUkDate(parsed) : trimmed;
+}
 
 function firstParam(value: string | string[] | undefined): string {
   if (Array.isArray(value)) {
@@ -128,8 +135,8 @@ export default function EditProjectScreen() {
         siteName: siteName.trim(),
         siteAddress: siteAddress.trim(),
         jobReference: jobReference.trim(),
-        startDate: startDate.trim(),
-        endDate: endDate.trim(),
+        startDate: normaliseDate(startDate),
+        endDate: normaliseDate(endDate),
         notes: notes.trim(),
       });
       const { writeAudit } = await import('@/lib/audit');
@@ -206,14 +213,14 @@ export default function EditProjectScreen() {
                 label="Start Date"
                 value={startDate}
                 onChangeText={setStartDate}
-                placeholder="DD/MM/YYYY"
+                placeholder="DD/MM/YY"
                 autoCorrect={false}
               />
               <Field
                 label="End Date"
                 value={endDate}
                 onChangeText={setEndDate}
-                placeholder="Leave blank if not set"
+                placeholder="DD/MM/YY, or leave blank"
                 autoCorrect={false}
               />
               <Field

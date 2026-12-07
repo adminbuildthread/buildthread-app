@@ -260,8 +260,8 @@ export function JobTypeDrawer({
                 onPress={onClose}
                 hitSlop={8}
                 style={styles.closeButton}>
+                <MaterialCommunityIcons name="chevron-left" size={26} color={isDark ? '#F8FAFC' : '#11181C'} />
                 <Text style={[styles.closeLabel, isDark && styles.closeLabelDark]}>Close</Text>
-                <MaterialCommunityIcons name="chevron-right" size={26} color={isDark ? '#F8FAFC' : '#11181C'} />
               </Pressable>
             </View>
             <ThemedText style={styles.title}>{editing ? 'Job types' : 'Start new project'}</ThemedText>
@@ -375,6 +375,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 2,
     marginRight: -Spacing.two,
     paddingLeft: Spacing.two,
   },

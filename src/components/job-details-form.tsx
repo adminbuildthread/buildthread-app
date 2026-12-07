@@ -32,6 +32,29 @@ import {
   type JobTypeId,
 } from '@/lib/job-types';
 
+class CreateTimeoutError extends Error {
+  constructor() {
+    super('Saving is taking longer than usual. This screen will open the project when it finishes.');
+    this.name = 'CreateTimeoutError';
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new CreateTimeoutError()), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 function saveErrorMessage(error: unknown): string {
   const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
   if (code.includes('permission-denied') || code.includes('unauthorized')) {
@@ -54,6 +77,8 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
   const scrollRef = useRef<{ scrollTo: (options: { y: number; animated?: boolean }) => void } | null>(null);
   const notesOffset = useRef(0);
   const notesFocused = useRef(false);
+  const saveLock = useRef(false);
+  const projectIdRef = useRef<string | null>(null);
   const frequency = jobType === 'fire-doors' ? previewFireDoorFrequency(values) : null;
 
   useEffect(() => {
@@ -87,7 +112,7 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
   };
 
   const createProject = async () => {
-    if (isSaving) {
+    if (saveLock.current) {
       return;
     }
     const result = validateJobDraft({ jobType, values });
@@ -98,25 +123,55 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
       return;
     }
 
+    saveLock.current = true;
     setErrors({});
     setFormError('');
     setIsSaving(true);
+
+    const openCreatedProject = (projectId: string) => {
+      void import('@/lib/audit')
+        .then(({ writeAudit }) =>
+          writeAudit({
+            projectId,
+            action: 'project_created',
+            summary: `${definition.title} project created.`,
+          }),
+        )
+        .catch((error) => {
+          console.warn('Could not record project creation.', error);
+        });
+      router.replace({ pathname: '/project/[id]', params: { id: projectId, name: result.project.name } });
+    };
+
+    const releaseSave = () => {
+      saveLock.current = false;
+      setIsSaving(false);
+    };
+
+    let save: Promise<{ id: string }> | null = null;
     try {
-      const [{ saveNewProject }, { requireUserId }] = await Promise.all([
+      const [{ newProjectId, saveNewProject }, { requireUserId }] = await Promise.all([
         import('@/lib/create-project'),
         import('@/lib/firebase-auth'),
       ]);
-      const docRef = await saveNewProject(result.project, requireUserId());
-      const { writeAudit } = await import('@/lib/audit');
-      await writeAudit({
-        projectId: docRef.id,
-        action: 'project_created',
-        summary: `${definition.title} project created.`,
-      });
-      router.replace({ pathname: '/project/[id]', params: { id: docRef.id, name: result.project.name } });
+      projectIdRef.current ??= newProjectId();
+      save = saveNewProject(result.project, requireUserId(), projectIdRef.current);
+      const docRef = await withTimeout(save, 20000);
+      openCreatedProject(docRef.id);
     } catch (error) {
+      if (error instanceof CreateTimeoutError && save) {
+        Alert.alert('Still creating', error.message);
+        save.then(
+          (docRef) => openCreatedProject(docRef.id),
+          (saveError: unknown) => {
+            releaseSave();
+            Alert.alert('Could not create project', saveErrorMessage(saveError));
+          },
+        );
+        return;
+      }
+      releaseSave();
       Alert.alert('Could not create project', saveErrorMessage(error));
-      setIsSaving(false);
     }
   };
 
@@ -193,8 +248,8 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
               <ThemedText type="smallBold">Check frequency</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 {frequency
-                  ? checkFrequencyLabel(frequency)
-                  : 'Choose the door type and enter the building height. Communal doors are quarterly. Flat entrance doors are annual when the building is over 11m.'}
+                  ? checkFrequencyLabel(frequency, values.doorLocation)
+                  : 'Choose the door type. Communal doors are quarterly. Flat entrance doors are annual when the building is over 11m. Other covers a loft conversion or a kitchen door.'}
               </ThemedText>
             </View>
           ) : null}

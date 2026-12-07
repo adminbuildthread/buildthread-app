@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -53,7 +55,16 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const scrollRef = useRef<{ scrollToEnd: (options?: { animated?: boolean }) => void } | null>(null);
   const setupError = firebaseConfigError();
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const subscription = Keyboard.addListener(showEvent, () => {
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+    });
+    return () => subscription.remove();
+  }, []);
 
   const submit = async () => {
     if (setupError) {
@@ -96,8 +107,14 @@ export default function LoginScreen() {
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.screen}>
-        <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={styles.content}>
+        <KeyboardAvoidingView style={styles.screen} behavior="padding">
+          <ScrollView
+            ref={(node) => {
+              scrollRef.current = node;
+            }}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}>
             <ThemedText type="small" themeColor="textSecondary">
               BuildThread
             </ThemedText>
@@ -164,7 +181,7 @@ export default function LoginScreen() {
                 {isSubmitting ? 'Please wait' : mode === 'create' ? 'Create Account' : 'Sign In'}
               </Text>
             </Pressable>
-          </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
     </ThemedView>
@@ -176,7 +193,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'center',
     padding: Spacing.four,
     gap: Spacing.three,

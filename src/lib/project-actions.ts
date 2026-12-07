@@ -55,12 +55,16 @@ export async function saveLocationDetails(
     product: input.product,
     batch: input.batch,
   });
-  await writeAudit({
-    projectId,
-    action: 'location_updated',
-    summary: `Item ${input.itemCode || locationId} updated (${input.name}). Product ${input.product || '—'}, batch ${input.batch || '—'}.`,
-    locationId,
-  });
+  try {
+    await writeAudit({
+      projectId,
+      action: 'location_updated',
+      summary: `Item ${input.itemCode || locationId} updated (${input.name}). Product ${input.product || '—'}, batch ${input.batch || '—'}.`,
+      locationId,
+    });
+  } catch {
+    // The item fields are already saved. A rejected audit entry should not undo that.
+  }
 }
 
 export async function saveAwaabsProgress(projectId: string, progress: AwaabsProgress, summary: string): Promise<void> {
