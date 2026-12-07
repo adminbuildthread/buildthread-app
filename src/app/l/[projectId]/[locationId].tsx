@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -33,6 +34,7 @@ const COPY = {
 } as const;
 
 export default function LocationLinkScreen() {
+  const accent = useAccent();
   const theme = useTheme();
   const router = useRouter();
   const params = useLocalSearchParams<{ projectId: string; locationId: string }>();
@@ -82,8 +84,8 @@ export default function LocationLinkScreen() {
           <>
             <ThemedText style={styles.title}>{copy.title}</ThemedText>
             <ThemedText themeColor="textSecondary">{copy.detail}</ThemedText>
-            <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={styles.button}>
-              <Text style={styles.buttonLabel}>Back to jobs</Text>
+            <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={[styles.button, { backgroundColor: accent.color }]}>
+              <Text style={[styles.buttonLabel, { color: accent.ink }]}>Back to jobs</Text>
             </Pressable>
           </>
         ) : (

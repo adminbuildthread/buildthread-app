@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ChoiceChips, LocationChecklist, ToggleRow } from '@/components/print-controls';
 import { ReportPreview } from '@/components/report-preview';
+import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -52,6 +53,7 @@ const STAGES: { id: ReportStage; label: string }[] = [
 
 export default function ReportSetupScreen() {
   const theme = useTheme();
+  const accent = useAccent();
   const params = useLocalSearchParams<{ projectId: string; name?: string }>();
   const projectId = firstParam(params.projectId);
   const fallbackName = firstParam(params.name);
@@ -242,8 +244,8 @@ export default function ReportSetupScreen() {
               accessibilityRole="button"
               disabled={!canPrint || busy !== null}
               onPress={() => void run('print')}
-              style={[styles.primary, (!canPrint || busy !== null) && styles.disabled]}>
-              {busy === 'print' ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryLabel}>Print</Text>}
+              style={[styles.primary, { backgroundColor: accent.color }, (!canPrint || busy !== null) && styles.disabled]}>
+              {busy === 'print' ? <ActivityIndicator color={accent.ink} /> : <Text style={[styles.primaryLabel, { color: accent.ink }]}>Print</Text>}
             </Pressable>
             <Pressable
               accessibilityRole="button"

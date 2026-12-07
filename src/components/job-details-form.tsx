@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -69,6 +70,7 @@ function saveErrorMessage(error: unknown): string {
 export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
   const definition = jobTypeById(jobType);
   const theme = useTheme();
+  const accent = useAccent();
   const [values, setValues] = useState(() => emptyDraft(jobType));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
@@ -244,7 +246,7 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
           ) : null}
           {blocks}
           {jobType === 'fire-doors' ? (
-            <View style={[styles.frequency, { backgroundColor: theme.backgroundElement }]}>
+            <View style={[styles.frequency, { backgroundColor: theme.backgroundElement, borderLeftColor: accent.color }]}>
               <ThemedText type="smallBold">Check frequency</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 {frequency
@@ -254,7 +256,7 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
             </View>
           ) : null}
           {jobType === 'awaabs-law' ? (
-            <View style={[styles.frequency, { backgroundColor: theme.backgroundElement }]}>
+            <View style={[styles.frequency, { backgroundColor: theme.backgroundElement, borderLeftColor: accent.color }]}>
               <ThemedText type="smallBold">Deadlines</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 {awaabsDraftPreview(values)}
@@ -266,9 +268,9 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
             accessibilityState={{ disabled: isSaving }}
             disabled={isSaving}
             onPress={() => void createProject()}
-            style={[styles.submit, isSaving && styles.submitDisabled]}>
-            {isSaving ? <ActivityIndicator color="#FFFFFF" /> : null}
-            <Text style={styles.submitLabel}>{isSaving ? 'Creating' : 'Create project'}</Text>
+            style={[styles.submit, { backgroundColor: accent.color }, isSaving && styles.submitDisabled]}>
+            {isSaving ? <ActivityIndicator color={accent.ink} /> : null}
+            <Text style={[styles.submitLabel, { color: accent.ink }]}>{isSaving ? 'Creating' : 'Create project'}</Text>
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -294,6 +296,7 @@ function FieldControl({
   onNotesBlur: () => void;
 }) {
   const theme = useTheme();
+  const accent = useAccent();
   const label = required ? `${field.label} *` : field.label;
 
   return (
@@ -350,11 +353,11 @@ function FieldControl({
                 style={[
                   styles.chip,
                   {
-                    backgroundColor: selected ? '#208AEF' : theme.backgroundElement,
-                    borderColor: selected ? '#208AEF' : theme.backgroundSelected,
+                    backgroundColor: selected ? accent.color : theme.backgroundElement,
+                    borderColor: selected ? accent.color : theme.backgroundSelected,
                   },
                 ]}>
-                <Text style={[styles.chipLabel, { color: selected ? '#FFFFFF' : theme.text }]}>{option.label}</Text>
+                <Text style={[styles.chipLabel, { color: selected ? accent.ink : theme.text }]}>{option.label}</Text>
               </Pressable>
             );
           })}
@@ -390,6 +393,7 @@ function FieldControl({
 
 function BooleanOption({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   const theme = useTheme();
+  const accent = useAccent();
   return (
     <Pressable
       accessibilityRole="radio"
@@ -399,7 +403,7 @@ function BooleanOption({ label, selected, onPress }: { label: string; selected: 
         styles.booleanOption,
         {
           backgroundColor: theme.backgroundElement,
-          borderColor: selected ? '#208AEF' : theme.backgroundSelected,
+          borderColor: selected ? accent.color : theme.backgroundSelected,
         },
       ]}>
       <ThemedText style={styles.booleanLabel}>{label}</ThemedText>
@@ -441,6 +445,7 @@ function ChoiceRow({
   role?: 'radio' | 'checkbox';
 }) {
   const theme = useTheme();
+  const accent = useAccent();
   return (
     <Pressable
       accessibilityRole={role}
@@ -450,7 +455,7 @@ function ChoiceRow({
         styles.choiceRow,
         {
           backgroundColor: theme.backgroundElement,
-          borderColor: selected ? '#208AEF' : theme.backgroundSelected,
+          borderColor: selected ? accent.color : theme.backgroundSelected,
         },
       ]}>
       <ThemedText style={styles.choiceLabel}>{label}</ThemedText>

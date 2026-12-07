@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -14,6 +15,7 @@ export function ToggleRow({
   onChange: (value: boolean) => void;
 }) {
   const theme = useTheme();
+  const accent = useAccent();
   return (
     <Pressable
       accessibilityRole="switch"
@@ -22,7 +24,7 @@ export function ToggleRow({
       onPress={() => onChange(!value)}
       style={styles.toggle}>
       <ThemedText style={styles.toggleLabel}>{label}</ThemedText>
-      <View style={[styles.track, { backgroundColor: value ? '#208AEF' : theme.backgroundSelected }]}>
+      <View style={[styles.track, { backgroundColor: value ? accent.color : theme.backgroundSelected }]}>
         <View style={[styles.knob, value && styles.knobOn]} />
       </View>
     </Pressable>
@@ -84,6 +86,7 @@ export function ChoiceChips<T extends string>({
   onChange: (value: T) => void;
 }) {
   const theme = useTheme();
+  const accent = useAccent();
   return (
     <View style={styles.chips}>
       {options.map((option) => {
@@ -96,11 +99,11 @@ export function ChoiceChips<T extends string>({
             onPress={() => onChange(option.id)}
             style={[
               styles.chip,
-              { borderColor: selected ? '#208AEF' : theme.backgroundSelected, backgroundColor: selected ? '#208AEF' : theme.backgroundElement },
+              { borderColor: selected ? accent.color : theme.backgroundSelected, backgroundColor: selected ? accent.color : theme.backgroundElement },
             ]}>
-            <Text style={[styles.chipLabel, { color: selected ? '#FFFFFF' : theme.text }]}>{option.label}</Text>
+            <Text style={[styles.chipLabel, { color: selected ? accent.ink : theme.text }]}>{option.label}</Text>
             {option.detail ? (
-              <Text style={[styles.chipDetail, { color: selected ? '#E8F3FE' : theme.textSecondary }]}>{option.detail}</Text>
+              <Text style={[styles.chipDetail, { color: selected ? accent.ink : theme.textSecondary }]}>{option.detail}</Text>
             ) : null}
           </Pressable>
         );

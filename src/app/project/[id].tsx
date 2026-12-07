@@ -23,6 +23,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAccent } from '@/components/accent-provider';
 import { AwaabsPanel } from '@/components/awaabs-panel';
 import { EvidenceStamp } from '@/components/evidence-stamp';
 import { PhotoCapture } from '@/components/photo-capture';
@@ -293,6 +294,7 @@ function slotLocked(stage: SlotStage, location: ProjectLocation, isQuick: boolea
 
 export default function ProjectDetailsScreen() {
   const theme = useTheme();
+  const accent = useAccent();
   const { id: idParam, name: nameParam, locationId: locationIdParam } = useLocalSearchParams<{
     id: string;
     name?: string;
@@ -1416,9 +1418,9 @@ export default function ProjectDetailsScreen() {
               accessibilityState={{ disabled: isNewProject || isAddingLocation || projectStatus === 'archived' }}
               disabled={isNewProject || isAddingLocation || projectStatus === 'archived'}
               onPress={addLocation}
-              style={[styles.addButton, (isNewProject || isAddingLocation) && styles.buttonDisabled]}>
-              {isAddingLocation ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.addIcon}>+</Text>}
-              <Text style={styles.addLabel}>{isAddingLocation ? 'Adding' : 'Add Location'}</Text>
+              style={[styles.addButton, { backgroundColor: accent.color }, (isNewProject || isAddingLocation) && styles.buttonDisabled]}>
+              {isAddingLocation ? <ActivityIndicator color={accent.ink} /> : <Text style={[styles.addIcon, { color: accent.ink }]}>+</Text>}
+              <Text style={[styles.addLabel, { color: accent.ink }]}>{isAddingLocation ? 'Adding' : 'Add Location'}</Text>
             </Pressable>
             {locationsError ? <Text style={styles.errorText}>{locationsError}</Text> : null}
             {highlightId && locationsLoaded && !locations.some((location) => location.id === highlightId) ? (
@@ -1501,8 +1503,8 @@ export default function ProjectDetailsScreen() {
                   accessibilityState={{ disabled: isAddingLocation }}
                   disabled={isAddingLocation}
                   onPress={addLocation}
-                  style={styles.addAnother}>
-                  {isAddingLocation ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.addAnotherIcon}>+</Text>}
+                  style={[styles.addAnother, { backgroundColor: accent.color }]}>
+                  {isAddingLocation ? <ActivityIndicator color={accent.ink} /> : <Text style={[styles.addAnotherIcon, { color: accent.ink }]}>+</Text>}
                 </Pressable>
               ) : null}
               </Fragment>
@@ -1737,7 +1739,7 @@ export default function ProjectDetailsScreen() {
                         accessibilityRole="button"
                         accessibilityLabel={isDictating ? 'Stop dictating' : 'Dictate note'}
                         onPress={() => void startDictation()}
-                        style={[styles.noteMic, isDictating && styles.noteMicListening]}>
+                        style={[styles.noteMic, { backgroundColor: accent.color }, isDictating && styles.noteMicListening]}>
                         <Ionicons name={isDictating ? 'stop' : 'mic-outline'} size={18} color="#FFFFFF" />
                       </Pressable>
                     </View>
@@ -1746,9 +1748,9 @@ export default function ProjectDetailsScreen() {
                       accessibilityState={{ disabled: isSavingNote }}
                       disabled={isSavingNote}
                       onPress={saveNote}
-                      style={[styles.viewerButton, isSavingNote && styles.buttonDisabled]}>
+                      style={[styles.viewerButton, { backgroundColor: accent.color }, isSavingNote && styles.buttonDisabled]}>
                       {isSavingNote ? <ActivityIndicator color="#FFFFFF" /> : null}
-                      <Text style={styles.viewerButtonLabel}>{isSavingNote ? 'Saving' : 'Save Note'}</Text>
+                      <Text style={[styles.viewerButtonLabel, { color: accent.ink }]}>{isSavingNote ? 'Saving' : 'Save Note'}</Text>
                     </Pressable>
                     {(() => {
                       const openLocation = locations.find((item) => item.id === selectedPhoto.locationId);
@@ -1967,11 +1969,11 @@ function LocationCard({
               <Pressable
                 key={stage}
                 accessibilityRole="button"
-                accessibilityLabel={scheduled ? `Reminder ${scheduled}` : `Set reminder for ${stageLabel(stage)}`}
+                accessibilityLabel={scheduled ? `Reminder ${scheduled}` : `Set Reminder for next photo, ${stageLabel(stage)}`}
                 onPress={() => onReminder(stage)}
                 style={styles.reminderButton}>
                 {scheduled ? null : <Ionicons name="alarm-outline" size={16} color="#B54708" />}
-                <Text style={styles.reminderLabel}>{scheduled ? `⏰ ${scheduled}` : 'Set Reminder'}</Text>
+                <Text style={styles.reminderLabel}>{scheduled ? `⏰ ${scheduled}` : 'Set Reminder for next photo'}</Text>
               </Pressable>
             );
           })}

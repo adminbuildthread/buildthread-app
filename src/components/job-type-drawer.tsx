@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -28,8 +29,9 @@ const OPEN_MS = 280;
 const CLOSE_MS = 220;
 
 function JobTypeSwitch({ on, locked, offColor }: { on: boolean; locked: boolean; offColor: string }) {
+  const accent = useAccent();
   return (
-    <View style={[styles.track, { backgroundColor: on ? '#208AEF' : offColor }, locked && styles.trackLocked]}>
+    <View style={[styles.track, { backgroundColor: on ? accent.color : offColor }, locked && styles.trackLocked]}>
       <View style={[styles.knob, on && styles.knobOn]} />
     </View>
   );
@@ -45,6 +47,7 @@ export function JobTypeDrawer({
   onSelect: (jobType: JobTypeId) => void;
 }) {
   const isDark = useColorScheme() === 'dark';
+  const accent = useAccent();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const panelWidth = Math.min(420, Math.max(280, Math.round(windowWidth * 0.86)));
@@ -252,7 +255,7 @@ export function JobTypeDrawer({
                 onPress={() => setEditing((current) => !current)}
                 hitSlop={8}
                 style={styles.editButton}>
-                <Text style={styles.editLabel}>{editing ? 'Done' : 'Edit'}</Text>
+                <Text style={[styles.editLabel, { color: accent.color }]}>{editing ? 'Done' : 'Edit'}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -305,13 +308,13 @@ export function JobTypeDrawer({
                     express ? styles.expressRow : null,
                     {
                       backgroundColor: express ? (isDark ? '#10283A' : '#E8F4FE') : rowColor,
-                      borderColor: express ? '#208AEF' : borderColor,
+                      borderColor: express ? accent.color : borderColor,
                     },
                     pressed && !(editing && pinned) && styles.pressed,
                   ]}>
-                  {express ? <View style={styles.expressAccent} /> : null}
+                  {express ? <View style={[styles.expressAccent, { backgroundColor: accent.color }]} /> : null}
                   <View style={[styles.iconWell, express && styles.expressIconWell]}>
-                    <MaterialCommunityIcons name={jobType.icon as IconName} size={express ? 26 : 24} color="#208AEF" />
+                    <MaterialCommunityIcons name={jobType.icon as IconName} size={express ? 26 : 24} color={accent.color} />
                   </View>
                   <View style={styles.rowCopy}>
                     <ThemedText style={[styles.rowTitle, express && styles.expressTitle]}>{jobType.title}</ThemedText>

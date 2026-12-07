@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -11,6 +12,7 @@ import { parseLocationLink } from '@/lib/location-links';
 
 export default function ScanLabelScreen() {
   const router = useRouter();
+  const accent = useAccent();
   const [permission, requestPermission] = useCameraPermissions();
   const [locked, setLocked] = useState(false);
   const [foreign, setForeign] = useState('');
@@ -47,8 +49,8 @@ export default function ScanLabelScreen() {
         ) : !permission.granted ? (
           <View style={styles.messageBlock}>
             <ThemedText>Allow the camera to scan a BuildThread location label.</ThemedText>
-            <Pressable accessibilityRole="button" onPress={() => void requestPermission()} style={styles.primary}>
-              <Text style={styles.primaryLabel}>Allow camera</Text>
+            <Pressable accessibilityRole="button" onPress={() => void requestPermission()} style={[styles.primary, { backgroundColor: accent.color }]}>
+              <Text style={[styles.primaryLabel, { color: accent.ink }]}>Allow camera</Text>
             </Pressable>
           </View>
         ) : (
@@ -69,8 +71,8 @@ export default function ScanLabelScreen() {
                     setForeign('');
                     setLocked(false);
                   }}
-                  style={styles.primary}>
-                  <Text style={styles.primaryLabel}>Scan again</Text>
+                  style={[styles.primary, { backgroundColor: accent.color }]}>
+                  <Text style={[styles.primaryLabel, { color: accent.ink }]}>Scan again</Text>
                 </Pressable>
               </View>
             ) : (

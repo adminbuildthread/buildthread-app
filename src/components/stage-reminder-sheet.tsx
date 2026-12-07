@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAccent } from '@/components/accent-provider';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -30,6 +31,7 @@ export function StageReminderSheet({
   onCancelReminder: () => void;
 }) {
   const theme = useTheme();
+  const accent = useAccent();
   const visibleRef = useRef(visible);
   const [draft, setDraft] = useState(() => new Date(Date.now() + 60 * 60 * 1000));
   const [androidStep, setAndroidStep] = useState<'date' | 'time' | null>(null);
@@ -105,8 +107,8 @@ export function StageReminderSheet({
                 }
               }}
             />
-            <Pressable accessibilityRole="button" onPress={() => choose(draft)} style={styles.confirm}>
-              <Text style={styles.confirmLabel}>Set this time</Text>
+            <Pressable accessibilityRole="button" onPress={() => choose(draft)} style={[styles.confirm, { backgroundColor: accent.color }]}>
+              <Text style={[styles.confirmLabel, { color: accent.ink }]}>Set this time</Text>
             </Pressable>
           </View>
         ) : null}

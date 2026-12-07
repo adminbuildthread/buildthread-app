@@ -15,13 +15,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { DeleteAccountButton } from '@/components/delete-account';
+import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { privacyPolicyUrl } from '@/constants/legal';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { openExternalUrl } from '@/lib/open-url';
 import { decodeBase64, uploadJpeg } from '@/lib/upload-jpeg';
 
 function logoPath(userId: string): string {
@@ -51,6 +49,7 @@ function profileErrorMessage(error: unknown): string {
 
 export default function CompanyProfileScreen() {
   const theme = useTheme();
+  const accent = useAccent();
   const [companyName, setCompanyName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -63,7 +62,6 @@ export default function CompanyProfileScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
   const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
@@ -210,20 +208,6 @@ export default function CompanyProfileScreen() {
     }
   };
 
-  const signOutAccount = async () => {
-    if (isSigningOut) {
-      return;
-    }
-    setIsSigningOut(true);
-    try {
-      const { getProjectAuth, signOut } = await import('@/lib/firebase-auth');
-      await signOut(getProjectAuth());
-    } catch (error) {
-      Alert.alert('Could not sign out', profileErrorMessage(error));
-      setIsSigningOut(false);
-    }
-  };
-
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.safeArea} edges={['bottom']}>
@@ -325,23 +309,10 @@ export default function CompanyProfileScreen() {
                 accessibilityState={{ disabled: isSaving || isUploadingLogo }}
                 disabled={isSaving || isUploadingLogo}
                 onPress={() => void saveProfile()}
-                style={[styles.submit, (isSaving || isUploadingLogo) && styles.submitDisabled]}>
-                {isSaving ? <ActivityIndicator color="#FFFFFF" /> : null}
-                <Text style={styles.submitLabel}>{isSaving ? 'Saving' : 'Save Profile'}</Text>
+                style={[styles.submit, { backgroundColor: accent.color }, (isSaving || isUploadingLogo) && styles.submitDisabled]}>
+                {isSaving ? <ActivityIndicator color={accent.ink} /> : null}
+                <Text style={[styles.submitLabel, { color: accent.ink }]}>{isSaving ? 'Saving' : 'Save Profile'}</Text>
               </Pressable>
-              <Pressable accessibilityRole="link" onPress={() => void openExternalUrl(privacyPolicyUrl())} style={styles.signOut}>
-                <Text style={styles.privacy}>Privacy policy</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ disabled: isSigningOut }}
-                disabled={isSigningOut}
-                onPress={() => void signOutAccount()}
-                style={styles.signOut}>
-                {isSigningOut ? <ActivityIndicator color="#B42318" /> : null}
-                <Text style={styles.signOutLabel}>{isSigningOut ? 'Signing out' : 'Sign Out'}</Text>
-              </Pressable>
-              <DeleteAccountButton />
             </ScrollView>
           )}
         </KeyboardAvoidingView>
@@ -472,25 +443,6 @@ const styles = StyleSheet.create({
   submitLabel: {
     color: '#FFFFFF',
     fontSize: 17,
-    lineHeight: 22,
-    fontWeight: '700',
-  },
-  signOut: {
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: Spacing.two,
-  },
-  signOutLabel: {
-    color: '#B42318',
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: '700',
-  },
-  privacy: {
-    color: '#208AEF',
-    fontSize: 16,
     lineHeight: 22,
     fontWeight: '700',
   },
