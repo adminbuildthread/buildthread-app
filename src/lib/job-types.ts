@@ -1,3 +1,5 @@
+import { AWAABS_HAZARDS } from '@/lib/awaabs-hazards';
+
 /**
  * Job types are the source of truth for creating a project and, later, for
  * location-card templates. Screens render this config; they do not define fields.
@@ -22,7 +24,9 @@ export type JobFieldOption = {
   subtitle?: string;
 };
 
-export type JobFieldKind = 'text' | 'multiline' | 'date' | 'time' | 'choice' | 'boolean' | 'decimal';
+export type JobFieldKind = 'text' | 'multiline' | 'date' | 'time' | 'choice' | 'multi' | 'boolean' | 'decimal';
+
+export type JobDetailValue = string | number | boolean | string[];
 
 export type FieldCondition = {
   field: string;
@@ -84,7 +88,7 @@ export type ProjectWrite = {
   notes: string;
   projectMode: 'compliance' | 'quick';
   jobType: JobTypeId;
-  jobDetails: Record<string, string | number | boolean>;
+  jobDetails: Record<string, JobDetailValue>;
 };
 
 export type JobValidation =
@@ -324,8 +328,8 @@ export const JOB_TYPES: JobTypeDefinition[] = [
   {
     id: 'awaabs-law',
     title: "Awaab's Law",
-    subtitle: 'Damp and mould in rented homes',
-    icon: 'water-percent',
+    subtitle: 'Social housing hazards and deadlines',
+    icon: 'home-alert',
     detailsSection: "Awaab's Law",
     fields: [
       {
@@ -355,19 +359,54 @@ export const JOB_TYPES: JobTypeDefinition[] = [
         required: true,
         requiredMessage: 'Enter the date the landlord became aware.',
         placeholder: 'DD/MM/YYYY',
+        helper: 'Filled with today. For a significant hazard, day 1 is the next working day.',
         autoCapitalize: 'none',
+        prefill: 'today',
+      },
+      {
+        id: 'awarenessTime',
+        label: 'Time the landlord became aware',
+        kind: 'time',
+        section: "Awaab's Law",
+        placeholder: 'HH:MM',
+        helper: 'Filled with the current time. The 24-hour emergency clock uses this time.',
+        autoCapitalize: 'none',
+        prefill: 'now-time',
+      },
+      {
+        id: 'hazards',
+        label: 'Hazard categories',
+        kind: 'multi',
+        section: "Awaab's Law",
+        required: true,
+        requiredMessage: 'Choose at least one hazard.',
+        helper: 'Pick every hazard on this job. Phase 2 added the categories after damp and mould.',
+        optionsLayout: 'stack',
+        options: AWAABS_HAZARDS.map((hazard) => ({
+          value: hazard.id,
+          label: hazard.label,
+          subtitle: hazard.subtitle,
+        })),
       },
       {
         id: 'hazard',
-        label: 'Hazard',
+        label: 'How urgent is it?',
         kind: 'choice',
         section: "Awaab's Law",
         required: true,
         requiredMessage: 'Choose emergency or significant hazard.',
         optionsLayout: 'stack',
         options: [
-          { value: 'emergency', label: 'Emergency hazard', subtitle: 'Imminent risk of harm' },
-          { value: 'significant', label: 'Significant hazard', subtitle: 'Damp or mould that is a significant hazard' },
+          {
+            value: 'emergency',
+            label: 'Emergency hazard',
+            subtitle: 'Imminent risk. Investigate and make safe within 24 hours.',
+          },
+          {
+            value: 'significant',
+            label: 'Significant hazard',
+            subtitle: 'Investigate within 10 working days, then make safe within 5.',
+          },
         ],
       },
       {
@@ -375,7 +414,7 @@ export const JOB_TYPES: JobTypeDefinition[] = [
         label: 'Vulnerable occupants',
         kind: 'boolean',
         section: "Awaab's Law",
-        helper: 'Someone in the home is more at risk from damp or mould.',
+        helper: 'Someone in the home is more at risk. This can change how urgent the hazard is.',
         defaultValue: 'no',
       },
     ],
@@ -717,7 +756,7 @@ export function validateJobDraft(draft: { jobType: JobTypeId; values: DraftValue
     return { ok: false, errors };
   }
 
-  const jobDetails: Record<string, string | number | boolean> = {};
+  const jobDetails: Record<string, JobDetailValue> = {};
   fields.forEach((field) => {
     if (CORE_FIELD_IDS.has(field.id) || !isFieldVisible(field, draft.values)) {
       return;
@@ -792,6 +831,17 @@ function fieldError(field: JobField, values: DraftValues): string | null {
     }
     return null;
   }
+  if (field.kind === 'multi') {
+    const selected = splitMulti(value);
+    if (selected.length === 0) {
+      return isFieldRequired(field, values) ? field.requiredMessage ?? `Choose a ${field.label.toLowerCase()}.` : null;
+    }
+    const allowed = new Set(field.options?.map((option) => option.value) ?? []);
+    if (selected.some((item) => !allowed.has(item))) {
+      return field.requiredMessage ?? `Choose a ${field.label.toLowerCase()}.`;
+    }
+    return null;
+  }
   if (field.kind === 'boolean') {
     return value === 'yes' || value === 'no' ? null : 'Choose yes or no.';
   }
@@ -829,10 +879,29 @@ function normaliseGasSafe(value: string): string | null {
   return /^\d{5,7}$/.test(digits) ? digits : null;
 }
 
-function storedDetail(field: JobField, raw: string): string | number | boolean | undefined {
+function splitMulti(value: string): string[] {
+  const seen = new Set<string>();
+  const selected: string[] = [];
+  value.split(',').forEach((item) => {
+    const id = item.trim();
+    if (!id || seen.has(id)) {
+      return;
+    }
+    seen.add(id);
+    selected.push(id);
+  });
+  return selected;
+}
+
+function storedDetail(field: JobField, raw: string): string | number | boolean | string[] | undefined {
   const value = raw.trim();
   if (!value) {
     return undefined;
+  }
+  if (field.kind === 'multi') {
+    const allowed = new Set(field.options?.map((option) => option.value) ?? []);
+    const selected = splitMulti(value).filter((item) => allowed.has(item));
+    return selected.length > 0 ? selected : undefined;
   }
   if (field.kind === 'boolean') {
     return value === 'yes';

@@ -61,7 +61,7 @@ test('every job type is configured once, with the shared site fields', () => {
   );
   assert.deepEqual(
     JOB_TYPES.map((item) => item.icon),
-    ['fire', 'door', 'water-percent', 'flash', 'gas-cylinder', 'chevron-double-right'],
+    ['fire', 'door', 'home-alert', 'flash', 'gas-cylinder', 'chevron-double-right'],
   );
   JOB_TYPES.forEach((item) => {
     assert.ok(item.title.length > 0);
@@ -223,7 +223,7 @@ test('fire door frequency is saved from the door type and height', () => {
   );
 });
 
-test("Awaab's Law stores the hazard and the vulnerable occupants flag", () => {
+test("Awaab's Law stores the hazards, the urgency, and when the landlord became aware", () => {
   const missing = validateJobDraft({
     jobType: 'awaabs-law',
     values: draft('awaabs-law', {
@@ -231,12 +231,15 @@ test("Awaab's Law stores the hazard and the vulnerable occupants flag", () => {
       siteAddress: '2 River Court, Leeds LS1 4AP',
       startDate: '02/11/2026',
       landlord: 'River Housing',
+      awarenessDate: '',
+      awarenessTime: '',
     }),
   });
   assert.equal(missing.ok, false);
   if (!missing.ok) {
     assert.match(missing.errors.awarenessDate, /aware/i);
     assert.match(missing.errors.hazard, /hazard/i);
+    assert.match(missing.errors.hazards, /hazard/i);
   }
 
   const saved = validateJobDraft({
@@ -248,6 +251,7 @@ test("Awaab's Law stores the hazard and the vulnerable occupants flag", () => {
       landlord: 'River Housing',
       propertyReference: '100023456789',
       awarenessDate: '28/10/2026',
+      hazards: 'excess-cold,damp-mould,damp-mould',
       hazard: 'emergency',
       vulnerableOccupants: 'yes',
     }),
@@ -259,6 +263,8 @@ test("Awaab's Law stores the hazard and the vulnerable occupants flag", () => {
     assert.equal(saved.project.jobDetails.hazard, 'emergency');
     assert.equal(saved.project.jobDetails.vulnerableOccupants, true);
     assert.equal(saved.project.jobDetails.awarenessDate, '28/10/2026');
+    assert.equal(saved.project.jobDetails.awarenessTime, '12:00');
+    assert.deepEqual(saved.project.jobDetails.hazards, ['excess-cold', 'damp-mould']);
   }
 });
 

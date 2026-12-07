@@ -1,3 +1,4 @@
+import type { AwaabsReport } from '@/lib/awaabs';
 import { escapeHtml, safeAccentColor } from '@/lib/html';
 import { locationRecordUrl, shortLocationId } from '@/lib/location-links';
 import type { MillimetreSize } from '@/lib/page-size';
@@ -65,6 +66,8 @@ export type ReportJob = {
   photos: ReportPhotoRecord[];
   audit: ReportAuditRecord[];
   generatedOn: string;
+  /** Present on Awaab's Law jobs. Older report callers can omit it. */
+  awaabs?: AwaabsReport<ReportPhotoRecord> | null;
 };
 
 const STAGE_LABEL: Record<ReportStage, string> = {
@@ -164,7 +167,9 @@ type OverviewPage = { kind: 'overview'; showSummary: boolean; locations: ReportL
 type PhotoPage = { kind: 'photos'; location: ReportLocationRecord | null; photos: ReportPhotoRecord[]; showQr: boolean };
 type QrPage = { kind: 'qr-index'; locations: ReportLocationRecord[] };
 type SimplePage = { kind: 'cover' | 'signoff' };
-export type ReportPagePlan = SimplePage | OverviewPage | PhotoPage | QrPage;
+type AwaabsPage = { kind: 'awaabs' };
+type AwaabsPhotoPage = { kind: 'awaabs-photos'; title: string; photos: ReportPhotoRecord[] };
+export type ReportPagePlan = SimplePage | OverviewPage | PhotoPage | QrPage | AwaabsPage | AwaabsPhotoPage;
 
 function bodyMm(page: MillimetreSize): number {
   return Math.max(40, page.heightMm - PAGE_CHROME_MM);
@@ -217,6 +222,16 @@ export function planReportPages(job: ReportJob, settings: ReportSettings): Repor
   if (settings.showLocationQr && !settings.showLocationList) {
     paginateRows(locations, page, false, true).forEach((slice) => {
       pages.push({ kind: 'qr-index', locations: slice });
+    });
+  }
+  if (job.awaabs) {
+    pages.push({ kind: 'awaabs' });
+    const perPage = Math.max(1, settings.photosPerPage);
+    chunk(job.awaabs.investigationPhotos, perPage).forEach((group) => {
+      pages.push({ kind: 'awaabs-photos', title: 'Investigation', photos: group });
+    });
+    chunk(job.awaabs.makeSafePhotos, perPage).forEach((group) => {
+      pages.push({ kind: 'awaabs-photos', title: 'Make safe', photos: group });
     });
   }
   if (settings.showPhotos) {
@@ -281,6 +296,40 @@ function identityLine(location: ReportLocationRecord): string {
 
 function qrBlock(projectId: string, locationId: string, sizeMm: number): string {
   return `<div class="qr" style="width:${mm(sizeMm)};height:${mm(sizeMm)}">${qrSvg(locationRecordUrl(projectId, locationId))}</div>`;
+}
+
+function toneClass(tone: string): string {
+  if (tone === 'met') {
+    return 'met';
+  }
+  if (tone === 'missed' || tone === 'overdue') {
+    return 'missed';
+  }
+  if (tone === 'due-soon' || tone === 'due-today') {
+    return 'due';
+  }
+  return '';
+}
+
+function awaabsPhotoCell(photo: ReportPhotoRecord, settings: ReportSettings, title: string): string {
+  const src = photo.dataUri || '';
+  const image = src
+    ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(title)} photo" />`
+    : `<div class="missing">Photo unavailable</div>`;
+  const when = photo.deviceCapturedAt || photo.serverCapturedAt;
+  const gps =
+    typeof photo.latitude === 'number' && typeof photo.longitude === 'number'
+      ? `GPS ${photo.latitude.toFixed(5)}, ${photo.longitude.toFixed(5)}`
+      : 'GPS missing';
+  const meta = [
+    `<div class="stage">${escapeHtml(title)} ${photo.photoIndex || 1}/3</div>`,
+    settings.showGpsTimestamps ? `<div>${formatWhen(when) || 'Time not recorded'}</div><div>${escapeHtml(gps)}</div>` : '',
+    settings.showNotes && photo.note?.trim() ? `<div class="note">Note ${text(photo.note)}</div>` : '',
+    photo.operativeName ? `<div>${text(photo.operativeName)}</div>` : '',
+  ]
+    .filter(Boolean)
+    .join('');
+  return `<article class="cell">${image}<div class="caption">${meta}</div></article>`;
 }
 
 function photoCell(job: ReportJob, photo: ReportPhotoRecord, settings: ReportSettings, compact: boolean): string {
@@ -434,6 +483,43 @@ function summaryCopy(current: ReportJob, currentSettings: ReportSettings): strin
         <div class="facts">${fact('Name', settings.signatoryName)}${fact('Date', '')}</div>`,
       );
     }
+    if (page.kind === 'awaabs' && job.awaabs) {
+      const pack = job.awaabs;
+      const deadline = (label: string, when: string, status: string, tone: string, detail: string, note: string) =>
+        `<div class="deadline"><div class="fact-label">${escapeHtml(label)}</div><div>${text(when) || '—'}</div><div class="${toneClass(tone)}">${escapeHtml(status)}</div><div>${text(detail)}</div>${
+          note.trim() ? `<div class="note">Note ${text(note)}</div>` : ''
+        }</div>`;
+      return shell(
+        index,
+        pages.length,
+        job,
+        settings,
+        `<h2>Awaab's Law evidence pack</h2>
+        <div class="facts">${[
+          fact('Hazards', pack.hazards),
+          fact('Urgency', pack.severityLabel),
+          fact('Landlord', pack.landlord),
+          fact('Property reference', pack.propertyReference),
+          fact('Vulnerable occupants', pack.vulnerable),
+          fact('Landlord became aware', pack.aware),
+        ].join('')}</div>
+        <div class="deadlines">${deadline('Investigate by', pack.investigateBy, pack.investigateStatus, pack.investigateTone, pack.investigateDetail, pack.investigationNote)}${deadline('Make safe by', pack.makeSafeBy, pack.makeSafeStatus, pack.makeSafeTone, pack.makeSafeDetail, pack.makeSafeNote)}</div>
+        <p class="rule">${text(pack.ruleNote)}</p>
+        ${pack.legacyHazards ? '<p>Hazard categories were not stored on this job. It is treated as damp and mould.</p>' : ''}
+        ${pack.investigationPhotos.length === 0 ? '<p>No investigation photos filed.</p>' : ''}
+        ${pack.makeSafePhotos.length === 0 ? '<p>No make-safe photos filed.</p>' : ''}`,
+      );
+    }
+    if (page.kind === 'awaabs-photos') {
+      const cells = page.photos.map((photo) => awaabsPhotoCell(photo, settings, page.title)).join('');
+      return shell(
+        index,
+        pages.length,
+        job,
+        settings,
+        `<h2>${escapeHtml(page.title)}</h2><div class="grid grid-${settings.photosPerPage}${size.widthMm > size.heightMm ? ' land' : ''}">${cells}</div>`,
+      );
+    }
     if (page.kind === 'photos') {
       const header = page.location
         ? `<div class="photo-head">${page.showQr ? qrBlock(job.projectId, page.location.id, 18) : ''}<div><h2>${escapeHtml(page.location.name)}</h2><div class="facts">${identityLine(page.location)}</div></div></div>`
@@ -496,6 +582,12 @@ function summaryCopy(current: ReportJob, currentSettings: ReportSettings): strin
     .missing { display: flex; align-items: center; justify-content: center; color: #71717a; border: 1px dashed #d4d4d8; }
     .caption { font-size: 9px; line-height: 1.3; max-height: 22mm; overflow: hidden; }
     .stage, .loc { font-weight: 700; }
+    .deadlines { display: flex; flex-direction: column; gap: 3mm; margin: 3mm 0; }
+    .deadline { border-left: 0.8mm solid #208AEF; padding-left: 3mm; }
+    .met { color: #067647; font-weight: 700; }
+    .missed { color: #B42318; font-weight: 700; }
+    .due { color: #B54708; font-weight: 700; }
+    .rule { color: #3f3f46; font-size: 10px; }
     .sign-line { margin: 16mm 0 8mm; border-bottom: 0.3mm solid #18181b; width: 70mm; padding-top: 8mm; }
     ul { margin: 0; padding-left: 4mm; }
   </style>
