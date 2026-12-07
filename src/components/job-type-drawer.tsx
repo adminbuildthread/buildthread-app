@@ -18,12 +18,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useJobTypeVisibility } from '@/hooks/use-job-type-visibility';
 import { JOB_TYPES, type JobTypeId } from '@/lib/job-types';
+import { isJobTypeShown } from '@/lib/job-type-visibility';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 const OPEN_MS = 280;
 const CLOSE_MS = 220;
+
+function JobTypeSwitch({ on, locked, offColor }: { on: boolean; locked: boolean; offColor: string }) {
+  return (
+    <View style={[styles.track, { backgroundColor: on ? '#208AEF' : offColor }, locked && styles.trackLocked]}>
+      <View style={[styles.knob, on && styles.knobOn]} />
+    </View>
+  );
+}
 
 export function JobTypeDrawer({
   visible,
@@ -47,6 +57,8 @@ export function JobTypeDrawer({
   const translateX = useRef(new Animated.Value(panelWidth)).current;
   const backdrop = useRef(new Animated.Value(0)).current;
   const [modalVisible, setModalVisible] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const { preference, jobTypes, setJobTypeShown, reload } = useJobTypeVisibility();
 
   useEffect(() => {
     panelWidthRef.current = panelWidth;
@@ -59,6 +71,18 @@ export function JobTypeDrawer({
   useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
+
+  useEffect(() => {
+    if (visible) {
+      reload();
+    }
+  }, [reload, visible]);
+
+  useEffect(() => {
+    if (!modalVisible) {
+      setEditing(false);
+    }
+  }, [modalVisible]);
 
   useEffect(() => {
     let active = true;
@@ -186,6 +210,8 @@ export function JobTypeDrawer({
   const panelColor = isDark ? '#1C1F26' : '#FFFFFF';
   const rowColor = isDark ? '#212225' : '#F0F0F3';
   const borderColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
+  const switchOffColor = isDark ? '#2E3135' : '#E0E1E6';
+  const listed = editing ? JOB_TYPES : jobTypes;
 
   return (
     <Modal
@@ -219,18 +245,28 @@ export function JobTypeDrawer({
           ]}
           {...panResponder.panHandlers}>
           <View style={styles.header}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close job types"
-              onPress={onClose}
-              hitSlop={8}
-              style={styles.closeButton}>
-              <MaterialCommunityIcons name="chevron-left" size={26} color={isDark ? '#F8FAFC' : '#11181C'} />
-              <Text style={[styles.closeLabel, isDark && styles.closeLabelDark]}>Close</Text>
-            </Pressable>
-            <ThemedText style={styles.title}>Start new project</ThemedText>
+            <View style={styles.headerBar}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close job types"
+                onPress={onClose}
+                hitSlop={8}
+                style={styles.closeButton}>
+                <MaterialCommunityIcons name="chevron-left" size={26} color={isDark ? '#F8FAFC' : '#11181C'} />
+                <Text style={[styles.closeLabel, isDark && styles.closeLabelDark]}>Close</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={editing ? 'Done editing job types' : 'Edit job types'}
+                onPress={() => setEditing((current) => !current)}
+                hitSlop={8}
+                style={styles.editButton}>
+                <Text style={styles.editLabel}>{editing ? 'Done' : 'Edit'}</Text>
+              </Pressable>
+            </View>
+            <ThemedText style={styles.title}>{editing ? 'Job types' : 'Start new project'}</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              Choose a job type
+              {editing ? 'Turn a job type off to hide it from this list.' : 'Choose a job type'}
             </ThemedText>
           </View>
           <ScrollView
@@ -238,14 +274,32 @@ export function JobTypeDrawer({
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}>
-            {JOB_TYPES.map((jobType) => {
+            {listed.map((jobType) => {
               const express = jobType.express === true;
+              const pinned = jobType.hideable === false;
+              const shown = isJobTypeShown(jobType.id, preference);
               return (
                 <Pressable
                   key={jobType.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${jobType.title}. ${jobType.subtitle}`}
-                  onPress={() => onSelect(jobType.id)}
+                  accessibilityRole={editing ? 'switch' : 'button'}
+                  accessibilityLabel={
+                    editing
+                      ? pinned
+                        ? `${jobType.title}, always shown`
+                        : jobType.title
+                      : `${jobType.title}. ${jobType.subtitle}`
+                  }
+                  accessibilityState={editing ? { checked: shown, disabled: pinned } : undefined}
+                  onPress={() => {
+                    if (!editing) {
+                      onSelect(jobType.id);
+                      return;
+                    }
+                    if (pinned) {
+                      return;
+                    }
+                    setJobTypeShown(jobType.id, !shown);
+                  }}
                   style={({ pressed }) => [
                     styles.row,
                     express ? styles.expressRow : null,
@@ -253,7 +307,7 @@ export function JobTypeDrawer({
                       backgroundColor: express ? (isDark ? '#10283A' : '#E8F4FE') : rowColor,
                       borderColor: express ? '#208AEF' : borderColor,
                     },
-                    pressed && styles.pressed,
+                    pressed && !(editing && pinned) && styles.pressed,
                   ]}>
                   {express ? <View style={styles.expressAccent} /> : null}
                   <View style={[styles.iconWell, express && styles.expressIconWell]}>
@@ -264,8 +318,17 @@ export function JobTypeDrawer({
                     <ThemedText type="small" themeColor="textSecondary">
                       {jobType.subtitle}
                     </ThemedText>
+                    {editing && pinned ? (
+                      <ThemedText type="small" themeColor="textSecondary">
+                        Always shown
+                      </ThemedText>
+                    ) : null}
                   </View>
-                  <MaterialCommunityIcons name="chevron-right" size={22} color={isDark ? '#D0D5DD' : '#667085'} />
+                  {editing ? (
+                    <JobTypeSwitch on={shown} locked={pinned} offColor={switchOffColor} />
+                  ) : (
+                    <MaterialCommunityIcons name="chevron-right" size={22} color={isDark ? '#D0D5DD' : '#667085'} />
+                  )}
                 </Pressable>
               );
             })}
@@ -303,6 +366,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
     gap: Spacing.one,
   },
+  headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   closeButton: {
     alignSelf: 'flex-start',
     minHeight: 44,
@@ -310,6 +378,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginLeft: -Spacing.two,
     paddingRight: Spacing.two,
+  },
+  editButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.two,
+    marginRight: -Spacing.two,
+  },
+  editLabel: {
+    color: '#208AEF',
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
   },
   closeLabel: {
     color: '#11181C',
@@ -382,5 +462,24 @@ const styles = StyleSheet.create({
     fontSize: 17,
     lineHeight: 22,
     fontWeight: '700',
+  },
+  track: {
+    width: 48,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  trackLocked: {
+    opacity: 0.45,
+  },
+  knob: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#FFFFFF',
+  },
+  knobOn: {
+    alignSelf: 'flex-end',
   },
 });
