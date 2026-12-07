@@ -136,15 +136,23 @@ const CORE_FIELDS: JobField[] = [
   },
   {
     id: 'siteAddress',
-    label: 'Site address and postcode',
+    label: 'Address',
     kind: 'text',
     section: SITE_SECTION,
     required: true,
-    requiredMessage: 'Enter the site address and postcode.',
-    placeholder: 'Street, town, and postcode',
-    helper: 'Include the street and a UK postcode.',
-    autoCapitalize: 'words',
-    strictAddress: true,
+    requiredMessage: 'Enter the address.',
+    placeholder: '12 High Street',
+    autoCapitalize: 'characters',
+  },
+  {
+    id: 'postcode',
+    label: 'Postcode',
+    kind: 'text',
+    section: SITE_SECTION,
+    required: true,
+    requiredMessage: 'Enter the postcode.',
+    placeholder: 'SW1A 1AA',
+    autoCapitalize: 'characters',
   },
   {
     id: 'jobReference',
@@ -162,7 +170,7 @@ const CORE_FIELDS: JobField[] = [
     section: SITE_SECTION,
     required: true,
     requiredMessage: 'Enter a start date.',
-    placeholder: 'DD/MM/YYYY',
+    placeholder: 'DD/MM/YY',
     autoCapitalize: 'none',
   },
   {
@@ -176,7 +184,8 @@ const CORE_FIELDS: JobField[] = [
 
 const CORE_FIELD_IDS = new Set(CORE_FIELDS.map((field) => field.id));
 
-function buildingTypeField(section: string): JobField {
+function buildingTypeField(section: string, extras: JobFieldOption[] = []): JobField {
+  const other = BUILDING_TYPES[BUILDING_TYPES.length - 1];
   return {
     id: 'buildingType',
     label: 'Building type',
@@ -184,7 +193,7 @@ function buildingTypeField(section: string): JobField {
     section,
     required: true,
     requiredMessage: 'Choose a building type.',
-    options: BUILDING_TYPES,
+    options: [...BUILDING_TYPES.slice(0, -1), ...extras, other],
     optionsLayout: 'chips',
   };
 }
@@ -267,21 +276,20 @@ export const JOB_TYPES: JobTypeDefinition[] = [
   {
     id: 'fire-doors',
     title: 'Fire doors',
-    subtitle: 'Communal and flat entrance doors',
+    subtitle: 'Communal, flat entrance, and other doors',
     icon: 'door',
     detailsSection: 'Fire doors',
     fields: [
-      buildingTypeField('Fire doors'),
+      buildingTypeField('Fire doors', [{ value: 'hmo', label: 'HMO' }]),
       buildingTypeDetail('Fire doors'),
       {
         id: 'buildingHeightMetres',
         label: 'Building height',
         kind: 'decimal',
         section: 'Fire doors',
-        required: true,
         requiredMessage: 'Enter the building height in metres.',
         placeholder: 'Metres',
-        helper: 'Used with the door type to set the check frequency.',
+        helper: 'Needed for communal and flat entrance doors. Leave it blank for Other.',
         keyboard: 'decimal-pad',
       },
       {
@@ -290,7 +298,7 @@ export const JOB_TYPES: JobTypeDefinition[] = [
         kind: 'choice',
         section: 'Fire doors',
         required: true,
-        requiredMessage: 'Choose communal or flat entrance doors.',
+        requiredMessage: 'Choose the door type.',
         optionsLayout: 'stack',
         options: [
           { value: 'communal', label: 'Communal doors', subtitle: 'Checked quarterly' },
@@ -299,7 +307,23 @@ export const JOB_TYPES: JobTypeDefinition[] = [
             label: 'Flat entrance doors',
             subtitle: 'Annual when the building is over 11m',
           },
+          {
+            value: 'other',
+            label: 'Other',
+            subtitle: 'Loft conversion, kitchen door, or another door',
+          },
         ],
+      },
+      {
+        id: 'doorLocationDetail',
+        label: 'Which door',
+        kind: 'text',
+        section: 'Fire doors',
+        visibleWhen: { field: 'doorLocation', equals: 'other' },
+        requiredWhen: { field: 'doorLocation', equals: 'other' },
+        requiredMessage: 'Say which door this is, such as a loft conversion or kitchen door.',
+        placeholder: 'Loft conversion or kitchen door',
+        autoCapitalize: 'sentences',
       },
       {
         id: 'responsiblePerson',
@@ -358,7 +382,7 @@ export const JOB_TYPES: JobTypeDefinition[] = [
         section: "Awaab's Law",
         required: true,
         requiredMessage: 'Enter the date the landlord became aware.',
-        placeholder: 'DD/MM/YYYY',
+        placeholder: 'DD/MM/YY',
         helper: 'Filled with today. For a significant hazard, day 1 is the next working day.',
         autoCapitalize: 'none',
         prefill: 'today',
@@ -552,7 +576,7 @@ export const JOB_TYPES: JobTypeDefinition[] = [
         label: 'Date',
         kind: 'date',
         section: 'Quick Log',
-        placeholder: 'DD/MM/YYYY',
+        placeholder: 'DD/MM/YY',
         helper: 'Filled with today. Clear it if you do not want a date.',
         autoCapitalize: 'none',
         prefill: 'today',
@@ -571,8 +595,7 @@ export const JOB_TYPES: JobTypeDefinition[] = [
   },
 ];
 
-const UK_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
-const UK_POSTCODE = /\b(GIR\s*0AA|[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b/i;
+const UK_DATE = /^(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/;
 
 export function isJobTypeId(value: string): value is JobTypeId {
   return (JOB_TYPE_IDS as readonly string[]).includes(value);
@@ -686,8 +709,11 @@ export function parseUkDate(value: string): { day: number; month: number; year: 
   }
   const day = Number(match[1]);
   const month = Number(match[2]);
-  const year = Number(match[3]);
-  if (year < 1990 || year > 2100) {
+  let year = Number(match[3]);
+  if (match[3].length === 2) {
+    year += year >= 70 ? 1900 : 2000;
+  }
+  if (year < 1970 || year > 2100) {
     return null;
   }
   const date = new Date(Date.UTC(year, month - 1, day));
@@ -695,6 +721,17 @@ export function parseUkDate(value: string): { day: number; month: number; year: 
     return null;
   }
   return { day, month, year };
+}
+
+export function formatUkDate(date: { day: number; month: number; year: number }): string {
+  const day = String(date.day).padStart(2, '0');
+  const month = String(date.month).padStart(2, '0');
+  return `${day}/${month}/${date.year}`;
+}
+
+function normaliseUkDate(value: string): string {
+  const parsed = parseUkDate(value.trim());
+  return parsed ? formatUkDate(parsed) : value.trim();
 }
 
 export function parseBuildingHeight(value: string): number | null {
@@ -714,29 +751,35 @@ export function parseBuildingHeight(value: string): number | null {
  * Flat entrance doors are checked annually only when the building is over 11m.
  * A building of exactly 11m does not meet that threshold.
  */
-export function fireDoorCheckFrequency(doorLocation: string, heightMetres: number): CheckFrequency {
+export function fireDoorCheckFrequency(doorLocation: string, heightMetres?: number): CheckFrequency {
   if (doorLocation === 'communal') {
     return 'quarterly';
   }
-  if (doorLocation === 'flat-entrance' && heightMetres > 11) {
+  if (doorLocation === 'flat-entrance' && (heightMetres ?? 0) > 11) {
     return 'annual';
   }
   return 'not-required';
 }
 
-export function checkFrequencyLabel(frequency: CheckFrequency): string {
+export function checkFrequencyLabel(frequency: CheckFrequency, doorLocation?: string): string {
   if (frequency === 'quarterly') {
     return 'Quarterly checks. Communal doors are checked every three months.';
   }
   if (frequency === 'annual') {
     return 'Annual checks. Flat entrance doors in a building over 11m are checked once a year.';
   }
+  if (doorLocation === 'other') {
+    return 'No set check frequency. Use this for a loft conversion, a kitchen door, or another door that is not a communal or flat entrance door.';
+  }
   return 'No statutory check under this rule. Flat entrance doors are on an annual check only when the building is over 11m.';
 }
 
 export function previewFireDoorFrequency(values: DraftValues): CheckFrequency | null {
-  const height = parseBuildingHeight(values.buildingHeightMetres ?? '');
   const doorLocation = values.doorLocation;
+  if (doorLocation === 'other') {
+    return 'not-required';
+  }
+  const height = parseBuildingHeight(values.buildingHeightMetres ?? '');
   if (height == null || (doorLocation !== 'communal' && doorLocation !== 'flat-entrance')) {
     return null;
   }
@@ -777,15 +820,17 @@ export function validateJobDraft(draft: { jobType: JobTypeId; values: DraftValue
 
   const projectMode = projectModeFor(draft.jobType);
   const typedName = (draft.values.name ?? '').trim();
+  const street = (draft.values.siteAddress ?? '').trim().replace(/\s+/g, ' ');
+  const postcode = (draft.values.postcode ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
   return {
     ok: true,
     project: {
       name: typedName || (projectMode === 'quick' ? quickLogName(draft.values) : ''),
       clientName: (draft.values.clientName ?? '').trim(),
       siteName: (draft.values.siteName ?? '').trim(),
-      siteAddress: (draft.values.siteAddress ?? '').trim(),
+      siteAddress: postcode ? `${street}, ${postcode}` : street,
       jobReference: (draft.values.jobReference ?? '').trim(),
-      startDate: (draft.values.startDate ?? '').trim(),
+      startDate: normaliseUkDate(draft.values.startDate ?? ''),
       notes: (draft.values.notes ?? '').trim(),
       projectMode,
       jobType: draft.jobType,
@@ -819,6 +864,12 @@ function fieldError(field: JobField, values: DraftValues): string | null {
     return null;
   }
   const value = (values[field.id] ?? '').trim();
+  if (field.id === 'buildingHeightMetres') {
+    if (!value) {
+      return values.doorLocation === 'other' ? null : 'Enter the building height in metres.';
+    }
+    return parseBuildingHeight(value) ? null : 'Enter the height in metres, such as 12.5.';
+  }
   if (!value) {
     if (!isFieldRequired(field, values)) {
       return null;
@@ -845,11 +896,14 @@ function fieldError(field: JobField, values: DraftValues): string | null {
   if (field.kind === 'boolean') {
     return value === 'yes' || value === 'no' ? null : 'Choose yes or no.';
   }
-  if (field.id === 'siteAddress' && field.strictAddress) {
-    return siteAddressError(value);
+  if (field.id === 'siteAddress' && field.required && isUkPostcode(value)) {
+    return 'Enter the address, not just the postcode.';
+  }
+  if (field.id === 'postcode') {
+    return postcodeError(value);
   }
   if (field.kind === 'date') {
-    return parseUkDate(value) ? null : 'Use the date format DD/MM/YYYY.';
+    return parseUkDate(value) ? null : 'Use DD/MM/YY or DD/MM/YYYY.';
   }
   if (field.kind === 'time') {
     return /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? null : 'Use the time format HH:MM.';
@@ -863,15 +917,15 @@ function fieldError(field: JobField, values: DraftValues): string | null {
   return null;
 }
 
-function siteAddressError(value: string): string | null {
-  if (!UK_POSTCODE.test(value)) {
-    return 'Include a UK postcode.';
+function isUkPostcode(value: string): boolean {
+  return /^(GIR0AA|[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2})$/i.test(value.toUpperCase().replace(/\s+/g, ''));
+}
+
+function postcodeError(value: string): string | null {
+  if (!value) {
+    return 'Enter the postcode.';
   }
-  const withoutPostcode = value.replace(UK_POSTCODE, ' ').replace(/[,\s]+/g, ' ').trim();
-  if (withoutPostcode.length < 3) {
-    return 'Add the street address as well as the postcode.';
-  }
-  return null;
+  return isUkPostcode(value) ? null : 'Enter a UK postcode, such as SW1A 1AA.';
 }
 
 function normaliseGasSafe(value: string): string | null {
@@ -902,6 +956,9 @@ function storedDetail(field: JobField, raw: string): string | number | boolean |
     const allowed = new Set(field.options?.map((option) => option.value) ?? []);
     const selected = splitMulti(value).filter((item) => allowed.has(item));
     return selected.length > 0 ? selected : undefined;
+  }
+  if (field.kind === 'date') {
+    return normaliseUkDate(value);
   }
   if (field.kind === 'boolean') {
     return value === 'yes';

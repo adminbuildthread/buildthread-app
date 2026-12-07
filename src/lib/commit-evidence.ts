@@ -69,13 +69,17 @@ export async function readCaptureContext(projectId: string): Promise<{
 }
 
 export async function commitEvidence(draft: EvidenceDraft): Promise<void> {
-  const driftMs = draft.driftMs ?? (await measureClockDrift());
-  const idToken = await requireIdToken();
+  const [driftMs, idToken] = await Promise.all([
+    draft.driftMs != null ? Promise.resolve(draft.driftMs) : measureClockDrift(),
+    requireIdToken(),
+  ]);
   const storage = getProjectStorage();
   const originalRef = ref(storage, draft.originalPath);
   const stampedRef = ref(storage, draft.stampedPath);
-  await uploadAllowExisting(originalRef.bucket, draft.originalPath, draft.originalBytes, idToken);
-  await uploadAllowExisting(stampedRef.bucket, draft.stampedPath, draft.stampedBytes, idToken);
+  await Promise.all([
+    uploadAllowExisting(originalRef.bucket, draft.originalPath, draft.originalBytes, idToken),
+    uploadAllowExisting(stampedRef.bucket, draft.stampedPath, draft.stampedBytes, idToken),
+  ]);
   const [originalUrl, stampedUrl] = await Promise.all([getDownloadURL(originalRef), getDownloadURL(stampedRef)]);
   const importedUnverified = draft.source === 'imported';
   await setDoc(doc(getDb(), 'projects', draft.projectId, 'evidence', draft.evidenceId), {

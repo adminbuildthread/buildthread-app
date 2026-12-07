@@ -42,6 +42,7 @@ type SyncListener = (syncing: boolean) => void;
 const listeners = new Set<QueueListener>();
 const syncListeners = new Set<SyncListener>();
 let isSyncing = false;
+let syncQueued = false;
 let lastSyncStarted = 0;
 
 function notify(items: QueuedPhoto[]) {
@@ -209,6 +210,7 @@ function draftFromQueue(item: QueuedPhoto, originalBytes: Uint8Array, stampedByt
 
 export async function syncOfflineQueue(options?: { force?: boolean }): Promise<void> {
   if (isSyncing) {
+    syncQueued = true;
     return;
   }
   if (!options?.force && Date.now() - lastSyncStarted < 20000) {
@@ -243,5 +245,9 @@ export async function syncOfflineQueue(options?: { force?: boolean }): Promise<v
   } finally {
     isSyncing = false;
     notifySync(false);
+    if (syncQueued) {
+      syncQueued = false;
+      void syncOfflineQueue({ force: true });
+    }
   }
 }

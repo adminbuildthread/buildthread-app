@@ -3,7 +3,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Animated,
   Easing,
@@ -17,9 +17,7 @@ import {
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  type ScrollViewInstance,
   type StyleProp,
-  type ViewInstance,
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,13 +28,24 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useProjects } from '@/hooks/use-projects';
-import { homePageCanScroll, obscuredScrollBottom } from '@/lib/home-scroll';
+import { homePageStaysStill, nextCardOffset } from '@/lib/home-scroll';
 import { formatPhotoAge, formatReminderWhen } from '@/utils/reminder-format';
 
-function ScrollEdgeHint({ isDark, style }: { isDark: boolean; style?: StyleProp<ViewStyle> }) {
+function ScrollEdgeHint({
+  isDark,
+  style,
+  label,
+  onPress,
+}: {
+  isDark: boolean;
+  style?: StyleProp<ViewStyle>;
+  label: string;
+  onPress: () => void;
+}) {
   return (
-    <View style={[styles.scrollHint, style]} pointerEvents="none">
+    <View style={[styles.scrollHint, style]} pointerEvents="box-none">
       <View
+        pointerEvents="none"
         style={[
           styles.scrollHintFade,
           {
@@ -44,15 +53,52 @@ function ScrollEdgeHint({ isDark, style }: { isDark: boolean; style?: StyleProp<
           },
         ]}
       />
-      <View style={styles.scrollHintChevron}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        hitSlop={8}
+        onPress={onPress}
+        style={({ pressed }) => [styles.scrollHintChevron, pressed && styles.pressed]}>
         <Ionicons name="chevron-forward" size={16} color="#FFFFFF" />
-      </View>
+      </Pressable>
     </View>
+  );
+}
+
+function HomePageBody({
+  scroll,
+  onContentLayout,
+  children,
+}: {
+  scroll: boolean;
+  onContentLayout: (height: number) => void;
+  children: ReactNode;
+}) {
+  const content = (
+    <View collapsable={false} onLayout={(event) => onContentLayout(event.nativeEvent.layout.height)}>
+      {children}
+    </View>
+  );
+  if (!scroll) {
+    return content;
+  }
+  return (
+    <ScrollView
+      style={styles.homeScroll}
+      keyboardShouldPersistTaps="handled"
+      contentInsetAdjustmentBehavior="never"
+      bounces={false}
+      alwaysBounceVertical={false}
+      overScrollMode="never"
+      showsVerticalScrollIndicator>
+      {content}
+    </ScrollView>
   );
 }
 
 export default function HomeScreen() {
   const isDark = useColorScheme() === 'dark';
+  const insets = useSafeAreaInsets();
   const { projects, source, errorMessage } = useProjects();
   const [projectFilter, setProjectFilter] = useState<'active' | 'completed'>('active');
   const projectFilterRef = useRef(projectFilter);
@@ -75,42 +121,29 @@ export default function HomeScreen() {
   const completedProjects = projects.filter((project) => project.status === 'completed' || project.status === 'archived');
   const visibleProjects = projectFilter === 'completed' ? completedProjects : activeProjects;
   const hasVisibleProjects = visibleProjects.length > 0;
-  const { width: screenWidth, height: windowHeight } = useWindowDimensions();
-  const bottomInset = useSafeAreaInsets().bottom;
-  const homeFrameRef = useRef<ViewInstance | null>(null);
-  const homeScrollRef = useRef<ScrollViewInstance | null>(null);
+  const { width: screenWidth } = useWindowDimensions();
   const homeViewportHeight = useRef(0);
   const homeContentHeight = useRef(0);
-  const obscuredBottomRef = useRef(0);
   const homeScrollsRef = useRef(false);
   const [homeScrolls, setHomeScrolls] = useState(false);
   const publishHomeScroll = useCallback(() => {
-    const next = homePageCanScroll(homeContentHeight.current, homeViewportHeight.current, obscuredBottomRef.current);
-    if (homeScrollsRef.current && !next) {
-      homeScrollRef.current?.scrollTo({ y: 0, animated: false });
-    }
+    const next = !homePageStaysStill(
+      homeContentHeight.current,
+      homeViewportHeight.current,
+      homeScrollsRef.current,
+    );
     if (homeScrollsRef.current !== next) {
       homeScrollsRef.current = next;
       setHomeScrolls(next);
     }
   }, []);
-  const readObscuredBottom = useCallback(() => {
-    const frame = homeFrameRef.current;
-    if (frame == null) {
-      return;
-    }
-    frame.measureInWindow((_x, pageY, _width, height) => {
-      if (!(height > 0)) {
-        return;
-      }
-      obscuredBottomRef.current = obscuredScrollBottom(windowHeight, pageY, height, bottomInset);
+  const measureHomeContent = useCallback(
+    (height: number) => {
+      homeContentHeight.current = height;
       publishHomeScroll();
-    });
-  }, [bottomInset, publishHomeScroll, windowHeight]);
-  useEffect(() => {
-    const frame = requestAnimationFrame(readObscuredBottom);
-    return () => cancelAnimationFrame(frame);
-  }, [readObscuredBottom]);
+    },
+    [publishHomeScroll],
+  );
   const emptyCardWidth = Math.min(CARD_WIDTH, Math.max(0, screenWidth - EMPTY_ROW_INSET));
   const projectStride = CARD_WIDTH + Spacing.three;
   const projectCenterInset = Math.max(0, (screenWidth - CARD_WIDTH) / 2);
@@ -121,6 +154,7 @@ export default function HomeScreen() {
   });
   const projectStopOffsets = [0, ...projectSnapOffsets.filter((offset) => offset > 0)];
   const scrollerRef = useRef<{ scrollTo: (options: { x: number; animated?: boolean }) => void } | null>(null);
+  const pendingScrollerRef = useRef<{ scrollTo: (options: { x: number; animated?: boolean }) => void } | null>(null);
   const scrollOffsetRef = useRef(0);
   const contentWidthRef = useRef(0);
   const viewportWidthRef = useRef(0);
@@ -141,6 +175,17 @@ export default function HomeScreen() {
     const next = remaining > 24;
     setShowPendingScrollHint((current) => (current === next ? current : next));
   }, []);
+  const scrollProjectsByOne = () => {
+    const maxOffset = contentWidthRef.current - viewportWidthRef.current;
+    const target = nextCardOffset(scrollOffsetRef.current, projectStopOffsets, maxOffset);
+    scrollerRef.current?.scrollTo({ x: target, animated: true });
+  };
+  const scrollPendingByOne = () => {
+    const current = pendingOffsetRef.current;
+    const maxOffset = pendingContentWidthRef.current - pendingViewportWidthRef.current;
+    const target = nextCardOffset(current, [current + COMPLIANCE_CARD_STRIDE], maxOffset);
+    pendingScrollerRef.current?.scrollTo({ x: target, animated: true });
+  };
   const newestProjectId = useRef<string | undefined>(undefined);
   const appliedFilter = useRef(projectFilter);
   const cardFollowsScroll = useRef(true);
@@ -425,38 +470,17 @@ export default function HomeScreen() {
       return (Number.isNaN(leftTime) ? 0 : leftTime) - (Number.isNaN(rightTime) ? 0 : rightTime);
     });
 
-  // A vertical ScrollView bounces even when its content fits. On a phone,
-  // keep the page still unless that content is taller than the space above
-  // the tab bar. Web leaves scrolling enabled so the horizontal rows still
-  // receive drags.
-  const homeScrollEnabled = Platform.OS === 'web' || homeScrolls;
-
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View
-          ref={homeFrameRef}
           collapsable={false}
           style={styles.homeScroll}
           onLayout={(event) => {
             homeViewportHeight.current = event.nativeEvent.layout.height;
             publishHomeScroll();
-            readObscuredBottom();
           }}>
-        <ScrollView
-          ref={homeScrollRef}
-          style={styles.homeScroll}
-          contentContainerStyle={styles.homeScrollContent}
-          keyboardShouldPersistTaps="handled"
-          scrollEnabled={homeScrollEnabled}
-          bounces={homeScrolls}
-          alwaysBounceVertical={false}
-          overScrollMode={homeScrolls ? 'auto' : 'never'}
-          showsVerticalScrollIndicator={homeScrolls}
-          onContentSizeChange={(_width, height) => {
-            homeContentHeight.current = height;
-            publishHomeScroll();
-          }}>
+        <HomePageBody scroll={homeScrolls} onContentLayout={measureHomeContent}>
         <View style={styles.header}>
           <View style={styles.headerRow}>
             <View style={styles.headerCopy}>
@@ -482,14 +506,6 @@ export default function HomeScreen() {
             </Pressable>
           </View>
           <ThemedText style={styles.heading}>Your Projects</ThemedText>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Scan a location label"
-            onPress={() => router.push('/scan-label')}
-            style={[styles.scanButton, isDark ? styles.profileButtonDark : styles.profileButtonLight]}>
-            <Ionicons name="qr-code-outline" size={18} color={isDark ? '#FFFFFF' : '#11181C'} />
-            <Text style={[styles.profileButtonLabel, isDark && styles.profileButtonLabelDark]}>Scan label</Text>
-          </Pressable>
           {pendingUploads > 0 ? (
             <ThemedText type="small" style={styles.pendingUploads}>
               {pendingUploads === 1 ? '1 photo waiting to sync' : `${pendingUploads} photos waiting to sync`}
@@ -554,9 +570,11 @@ export default function HomeScreen() {
             scrollEnabled={hasVisibleProjects}
             bounces={hasVisibleProjects}
             alwaysBounceHorizontal={false}
+            alwaysBounceVertical={false}
+            directionalLockEnabled
             overScrollMode={hasVisibleProjects ? 'auto' : 'never'}
             scrollEventThrottle={16}
-            nestedScrollEnabled
+            nestedScrollEnabled={homeScrolls}
             snapToOffsets={listSettled && hasVisibleProjects ? projectStopOffsets : undefined}
             decelerationRate="normal"
             onScroll={onProjectScroll}
@@ -673,7 +691,14 @@ export default function HomeScreen() {
               </View>
             </Animated.View>
           </AnimatedPressable>
-          {hasVisibleProjects && showScrollHint ? <ScrollEdgeHint isDark={isDark} style={styles.projectScrollHint} /> : null}
+          {hasVisibleProjects && showScrollHint ? (
+            <ScrollEdgeHint
+              isDark={isDark}
+              style={styles.projectScrollHint}
+              label="Show the next project"
+              onPress={scrollProjectsByOne}
+            />
+          ) : null}
         </View>
         {pendingCompliance.length > 0 ? (
           <Animated.View
@@ -692,7 +717,12 @@ export default function HomeScreen() {
             <Text style={[styles.complianceHeading, isDark && styles.complianceHeadingDark]}>Pending Compliance Photos</Text>
             <View style={styles.complianceScroller}>
             <ScrollView
+              ref={(node) => {
+                pendingScrollerRef.current = node;
+              }}
               horizontal
+              directionalLockEnabled
+              alwaysBounceVertical={false}
               scrollEnabled={complianceInteractive}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.complianceRow}
@@ -745,12 +775,34 @@ export default function HomeScreen() {
                 );
               })}
             </ScrollView>
-            {showPendingScrollHint ? <ScrollEdgeHint isDark={isDark} style={styles.pendingScrollHint} /> : null}
+            {showPendingScrollHint ? (
+              <ScrollEdgeHint
+                isDark={isDark}
+                style={styles.pendingScrollHint}
+                label="Show the next compliance photo"
+                onPress={scrollPendingByOne}
+              />
+            ) : null}
             </View>
           </View>
           </Animated.View>
         ) : null}
-        </ScrollView>
+        </HomePageBody>
+        </View>
+        <View
+          style={[
+            styles.scanDock,
+            isDark ? styles.scanDockDark : styles.scanDockLight,
+            { paddingBottom: Math.max(insets.bottom, Spacing.three) },
+          ]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Scan a location label"
+            onPress={() => router.push('/scan-label')}
+            style={styles.scanButton}>
+            <Ionicons name="qr-code-outline" size={20} color="#FFFFFF" />
+            <Text style={styles.scanButtonLabel}>Scan label</Text>
+          </Pressable>
         </View>
       </SafeAreaView>
       <JobTypeDrawer
@@ -766,7 +818,10 @@ export default function HomeScreen() {
 }
 
 const CARD_WIDTH = 168;
+const COMPLIANCE_CARD_WIDTH = 196;
+const COMPLIANCE_CARD_STRIDE = COMPLIANCE_CARD_WIDTH + Spacing.two;
 const CARD_HEIGHT = 176;
+const PROJECT_ROW_HEIGHT = Spacing.two + CARD_HEIGHT + Spacing.four;
 const CARD_RADIUS = 22;
 const START_RAIL_WIDTH = 40;
 const SHRINK_DISTANCE = CARD_WIDTH - START_RAIL_WIDTH;
@@ -794,9 +849,7 @@ const styles = StyleSheet.create({
   },
   homeScroll: {
     flex: 1,
-  },
-  homeScrollContent: {
-    paddingBottom: Spacing.four,
+    overflow: 'hidden',
   },
   header: {
     paddingHorizontal: Spacing.four,
@@ -822,15 +875,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     marginTop: Spacing.one,
   },
+  scanDock: {
+    paddingHorizontal: Spacing.four,
+    paddingTop: Spacing.three,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  scanDockLight: {
+    backgroundColor: '#FFFFFF',
+    borderTopColor: '#E4E4E7',
+  },
+  scanDockDark: {
+    backgroundColor: '#000000',
+    borderTopColor: '#2E3135',
+  },
   scanButton: {
-    alignSelf: 'flex-start',
+    minHeight: 52,
+    borderRadius: 16,
+    backgroundColor: '#208AEF',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: Spacing.two,
-    minHeight: 44,
-    borderRadius: 22,
-    paddingHorizontal: Spacing.three,
-    marginTop: Spacing.two,
+  },
+  scanButtonLabel: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '700',
   },
   profileButtonLight: {
     backgroundColor: '#F0F0F3',
@@ -964,7 +1035,7 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   complianceCard: {
-    width: 196,
+    width: COMPLIANCE_CARD_WIDTH,
     borderRadius: 16,
     padding: Spacing.two,
     gap: 4,
@@ -1026,6 +1097,8 @@ const styles = StyleSheet.create({
   },
   scroller: {
     flexGrow: 0,
+    height: PROJECT_ROW_HEIGHT,
+    overflow: 'hidden',
   },
   scrollerContent: {
     paddingLeft: EXPANDED_LIST_INSET,

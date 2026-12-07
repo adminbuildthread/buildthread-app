@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { privacyPolicyUrl } from '@/constants/legal';
@@ -11,6 +21,18 @@ import { openExternalUrl } from '@/lib/open-url';
 export function VerifyEmail({ email, onRefresh }: { email: string; onRefresh: () => void }) {
   const [message, setMessage] = useState('Open the verification email, then come back and tap I have verified.');
   const [busy, setBusy] = useState(false);
+  const scrollRef = useRef<{ scrollToEnd: (options?: { animated?: boolean }) => void } | null>(null);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const subscription = Keyboard.addListener(showEvent, () => {
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+    });
+    if (Keyboard.isVisible()) {
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+    }
+    return () => subscription.remove();
+  }, []);
 
   const reloadUser = useCallback(async () => {
     const { getProjectAuth } = await import('@/lib/firebase-auth');
@@ -72,7 +94,14 @@ export function VerifyEmail({ email, onRefresh }: { email: string; onRefresh: ()
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.screen}>
-        <View style={styles.content}>
+        <KeyboardAvoidingView style={styles.screen} behavior="padding">
+          <ScrollView
+            ref={(node) => {
+              scrollRef.current = node;
+            }}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}>
           <ThemedText type="small" themeColor="textSecondary">
             BuildThread
           </ThemedText>
@@ -99,7 +128,8 @@ export function VerifyEmail({ email, onRefresh }: { email: string; onRefresh: ()
           <Pressable accessibilityRole="link" onPress={() => void openExternalUrl(privacyPolicyUrl())}>
             <Text style={styles.link}>Privacy policy</Text>
           </Pressable>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </ThemedView>
   );
@@ -108,7 +138,7 @@ export function VerifyEmail({ email, onRefresh }: { email: string; onRefresh: ()
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'center',
     padding: Spacing.four,
     gap: Spacing.three,

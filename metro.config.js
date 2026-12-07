@@ -17,6 +17,15 @@ const firebaseClientEntrypoints = [
 ];
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // tslib 2.9's Node export default-imports the CommonJS build. The web
+  // server bundle then reads tslib.default, which that file does not set.
+  if (moduleName === 'tslib') {
+    return {
+      type: 'sourceFile',
+      filePath: require.resolve('tslib/tslib.js'),
+    };
+  }
+
   if (platform !== 'web' && (moduleName === 'firebase/auth' || moduleName === '@firebase/auth')) {
     const conditionNames = ['react-native', 'require', 'import', 'default'].filter((name) => name !== 'node');
     return context.resolveRequest(

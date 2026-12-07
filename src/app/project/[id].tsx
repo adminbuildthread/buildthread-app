@@ -1,5 +1,4 @@
 import { requireOptionalNativeModule } from 'expo';
-import { File } from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
@@ -32,7 +31,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { commitEvidence, commitNoteCorrection, readCaptureContext } from '@/lib/commit-evidence';
+import { commitNoteCorrection, readCaptureContext } from '@/lib/commit-evidence';
 import { EMPTY_AWAABS_PROGRESS, readAwaabsCase, readAwaabsProgress, type AwaabsProgress } from '@/lib/awaabs';
 import { jobTypeById, readJobType, type JobTypeId } from '@/lib/job-types';
 import {
@@ -49,7 +48,6 @@ import {
 import { cacheProjectDetail, readCachedProjectDetail } from '@/lib/local-cache';
 import { prepareCapture, type PreparedCapture } from '@/lib/prepare-capture';
 import { archiveLocation, completeProject, reopenProject as reopenStoredProject, saveLocationDetails } from '@/lib/project-actions';
-import { decodeBase64 } from '@/lib/upload-jpeg';
 import type { QueuedPhoto } from '@/utils/offlineQueue';
 import { buildPendingCompliance, readPendingCompliance, samePendingCompliance } from '@/utils/pendingCompliance';
 import { formatReminderWhen } from '@/utils/reminder-format';
@@ -251,9 +249,33 @@ function stageLabel(stage: SlotStage): string {
   return SLOT_STAGES.find((item) => item.key === stage)?.label ?? stage;
 }
 
-function isNetworkError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : '';
-  return /network|offline|internet|failed to fetch|could not upload this photo/i.test(message);
+async function readPhotoGps(
+  compliance: boolean,
+): Promise<{ latitude: number; longitude: number; accuracy: number | null } | null> {
+  const permission = await Location.requestForegroundPermissionsAsync();
+  if (!permission.granted) {
+    if (compliance) {
+      throw new Error('Allow location access so this compliance photo can be tagged. The photo was not saved.');
+    }
+    return null;
+  }
+  const recent = await Location.getLastKnownPositionAsync({ maxAge: 120_000, requiredAccuracy: 150 });
+  const position =
+    recent ??
+    (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => {
+      if (compliance) {
+        throw new Error('Could not read GPS. This photo was not saved. Wait for a location fix, then take it again.');
+      }
+      return null;
+    }));
+  if (!position) {
+    return null;
+  }
+  return {
+    latitude: position.coords.latitude,
+    longitude: position.coords.longitude,
+    accuracy: position.coords.accuracy ?? null,
+  };
 }
 
 function slotLocked(stage: SlotStage, location: ProjectLocation, isQuick: boolean): boolean {
@@ -317,6 +339,7 @@ export default function ProjectDetailsScreen() {
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [cameraTarget, setCameraTarget] = useState<{ locationId: string; stage: SlotStage } | null>(null);
+  const [photoHold, setPhotoHold] = useState(false);
   const [isAddingLocation, setIsAddingLocation] = useState(false);
   const [queuedPhotos, setQueuedPhotos] = useState<QueuedPhoto[]>([]);
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
@@ -828,6 +851,7 @@ export default function ProjectDetailsScreen() {
       void captureSlot(locationId, stage, 'camera');
       return;
     }
+    void Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => undefined);
     setCameraTarget({ locationId, stage });
   };
 
@@ -887,52 +911,22 @@ export default function ProjectDetailsScreen() {
       if (compliance && source === 'imported') {
         throw new Error('Compliance jobs only accept photos taken in the camera.');
       }
-      const NetInfo = await import('@react-native-community/netinfo');
-      const connection = await NetInfo.fetch();
-      const offline = !connection.isConnected || connection.isInternetReachable === false;
-      let gps: { latitude: number; longitude: number; accuracy: number | null } | null = null;
-      if (source === 'camera') {
-        const permission = await Location.requestForegroundPermissionsAsync();
-        if (!permission.granted && compliance) {
-          throw new Error('Allow location access so this compliance photo can be tagged. The photo was not saved.');
-        }
-        if (permission.granted) {
-          try {
-            const position = await Location.getCurrentPositionAsync({});
-            gps = {
-              latitude: position.coords.latitude,
-              longitude: position.coords.longitude,
-              accuracy: position.coords.accuracy ?? null,
-            };
-          } catch {
-            if (compliance) {
-              throw new Error(
-                offline
-                  ? 'Could not read GPS while offline. This photo was not saved. Wait for a location fix, then take it again.'
-                  : 'Could not read GPS. This photo was not saved.',
-              );
-            }
-            setCaptureError('This Quick Log photo has no GPS fix.');
-          }
-        }
-      }
-      let context = {
-        operativeUid: '',
-        operativeName: 'Operative',
-        jobReference,
-      };
-      try {
-        context = await readCaptureContext(id);
-        setJobReference(context.jobReference);
-      } catch {
-        const { getProjectAuth, requireUserId } = await import('@/lib/firebase-auth');
-        context = {
-          operativeUid: requireUserId(),
-          operativeName: getProjectAuth().currentUser?.email || 'Operative',
-          jobReference,
-        };
-      }
       const place = locations.find((item) => item.id === locationId);
+      const [gps, context] = await Promise.all([
+        source === 'camera' ? readPhotoGps(compliance) : Promise.resolve(null),
+        readCaptureContext(id).catch(async () => {
+          const { getProjectAuth, requireUserId } = await import('@/lib/firebase-auth');
+          return {
+            operativeUid: requireUserId(),
+            operativeName: getProjectAuth().currentUser?.email || 'Operative',
+            jobReference,
+          };
+        }),
+      ]);
+      if (source === 'camera' && !gps) {
+        setCaptureError('This Quick Log photo has no GPS fix.');
+      }
+      setJobReference(context.jobReference);
       const prepared = await prepareCapture({
         base64: imageBase64,
         source,
@@ -959,6 +953,7 @@ export default function ProjectDetailsScreen() {
       });
     } catch (error) {
       const message = uploadErrorMessage(error);
+      setPhotoHold(false);
       setCaptureError(message);
       Alert.alert('Photo not saved', message);
     } finally {
@@ -971,11 +966,8 @@ export default function ProjectDetailsScreen() {
     if (!job || !id) {
       return;
     }
-    setStampJob(null);
-    const slotKey = `${job.locationId}:${job.stage}`;
-    setUploadingSlot(slotKey);
     try {
-      const { enqueuePhoto } = await import('@/utils/offlineQueue');
+      const { enqueuePhoto, syncOfflineQueue } = await import('@/utils/offlineQueue');
       const { requireUserId } = await import('@/lib/firebase-auth');
       const userId = requireUserId();
       const evidenceId = createEvidenceId();
@@ -983,11 +975,7 @@ export default function ProjectDetailsScreen() {
       const place = locations.find((item) => item.id === job.locationId);
       const takenBefore = place ? stagePhotoCount(place, job.stage) : 0;
       const sequence = job.correctionOf ? null : nextPhotoSequence(takenBefore);
-      const stampedBytes = decodeBase64(await new File(stampedUri).base64());
-      const NetInfo = await import('@react-native-community/netinfo');
-      const connection = await NetInfo.fetch();
-      const offline = !connection.isConnected || connection.isInternetReachable === false;
-      const queueItem: QueuedPhoto = {
+      await enqueuePhoto({
         id: evidenceId,
         evidenceId,
         userId,
@@ -1014,49 +1002,8 @@ export default function ProjectDetailsScreen() {
         correctionOf: job.correctionOf,
         sequence,
         syncError: null,
-      };
-      let savedOffline = false;
-      const saveOffline = async () => {
-        await enqueuePhoto(queueItem);
-        savedOffline = true;
-      };
-      if (offline) {
-        await saveOffline();
-      } else {
-        try {
-          await commitEvidence({
-            projectId: id,
-            locationId: job.locationId,
-            evidenceId,
-            stage: job.stage,
-            source: job.prepared.source,
-            originalBytes: job.prepared.originalBytes,
-            stampedBytes,
-            originalSha256: job.prepared.originalSha256,
-            originalPath: paths.originalPath,
-            stampedPath: paths.stampedPath,
-            deviceCapturedAt: job.prepared.deviceCapturedAt,
-            latitude: job.prepared.latitude,
-            longitude: job.prepared.longitude,
-            accuracy: job.prepared.accuracy,
-            note: job.note,
-            product: job.product,
-            batch: job.batch,
-            itemCode: job.itemCode,
-            jobReference,
-            operativeUid: userId,
-            operativeName: queueItem.operativeName,
-            correctionOf: job.correctionOf,
-            sequence,
-            driftMs: null,
-          });
-        } catch (error) {
-          if (!isNetworkError(error)) {
-            throw error;
-          }
-          await saveOffline();
-        }
-      }
+      });
+      void syncOfflineQueue({ force: true });
       const reminderStage = job.stage === 'during' || job.stage === 'after' ? job.stage : null;
       if (reminderStage) {
         void import('@/utils/reminders').then(({ cancelStageReminder }) =>
@@ -1067,22 +1014,28 @@ export default function ProjectDetailsScreen() {
       if (sequence) {
         reservedStagePhotos.current[`${job.locationId}:${job.stage}`] = sequence;
       }
+      const leaveStamp = (takeAnother: boolean) => {
+        setStampJob(null);
+        setPhotoHold(false);
+        if (takeAnother) {
+          openCamera(job.locationId, job.stage);
+        }
+      };
       const prompt = sequence ? addAnotherPrompt(sequence) : null;
-      const offlineNote = savedOffline ? 'Saved on this phone. It will sync when you are online. ' : '';
       if (prompt) {
-        Alert.alert(prompt, `${offlineNote}You can keep up to 3 photos for this stage.`, [
-          { text: 'No, Done', style: 'cancel' },
-          { text: 'Yes', onPress: () => choosePhotoSource(job.locationId, job.stage) },
+        Alert.alert(prompt, 'You can keep up to 3 photos for this stage.', [
+          { text: 'Yes', onPress: () => leaveStamp(true) },
+          { text: 'No', onPress: () => leaveStamp(false) },
         ]);
-      } else if (savedOffline) {
-        Alert.alert('Saved offline', 'Saved on this phone. It will sync when you are online. Use Sync Now if it needs a retry.');
+        return;
       }
+      leaveStamp(false);
     } catch (error) {
       const message = uploadErrorMessage(error);
+      setStampJob(null);
+      setPhotoHold(false);
       setCaptureError(message);
-      Alert.alert('Upload failed', message);
-    } finally {
-      setUploadingSlot(null);
+      Alert.alert('Photo not saved', message);
     }
   };
 
@@ -1511,9 +1464,21 @@ export default function ProjectDetailsScreen() {
                     : null
                 }
                 onSaveDetails={(details) =>
-                  void saveLocationDetails(id, location.id, details).catch((error) =>
-                    Alert.alert('Could not save item', uploadErrorMessage(error)),
-                  )
+                  void saveLocationDetails(id, location.id, details).catch((error) => {
+                    const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+                    const denied =
+                      code.includes('permission-denied') ||
+                      code.includes('unauthorized') ||
+                      (error instanceof Error && /permission/i.test(error.message));
+                    Alert.alert(
+                      'Could not save item',
+                      denied
+                        ? 'This signed-in account is not allowed to update its own project items yet.'
+                        : error instanceof Error && error.message
+                          ? error.message
+                          : 'Could not save this item.',
+                    );
+                  })
                 }
                 onDelete={() => deleteLocation(location.id, shown.name)}
                 onCapture={(stage) => choosePhotoSource(location.id, stage)}
@@ -1551,13 +1516,23 @@ export default function ProjectDetailsScreen() {
             onClose={() => setCameraTarget(null)}
             onKeep={(shot) => {
               const target = cameraTarget;
+              setPhotoHold(true);
               setCameraTarget(null);
               void beginEvidence(target.locationId, target.stage, 'camera', shot.base64, shot.uri, null);
             }}
           />
         ) : null}
+        {photoHold && !stampJob && !cameraTarget ? (
+          <View style={styles.photoHold}>
+            <ActivityIndicator color="#FFFFFF" />
+            <Text style={styles.photoHoldLabel}>Saving photo</Text>
+          </View>
+        ) : null}
         {stampJob ? (
-          <Modal animationType="fade" visible onRequestClose={() => setStampJob(null)}>
+          <Modal animationType="none" visible onRequestClose={() => {
+            setStampJob(null);
+            setPhotoHold(false);
+          }}>
             <EvidenceStamp
               uri={stampJob.uri}
               lines={stampJob.lines}
@@ -2149,6 +2124,19 @@ function PhotoSlotView({
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+  },
+  photoHold: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 20,
+    backgroundColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  photoHoldLabel: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
   },
   safeArea: {
     flex: 1,
