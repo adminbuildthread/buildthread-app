@@ -54,7 +54,7 @@ export function JobTypeDrawer({
   const motionMs = useRef(OPEN_MS);
   const generation = useRef(0);
   const seenOpen = useRef(false);
-  const translateX = useRef(new Animated.Value(panelWidth)).current;
+  const translateX = useRef(new Animated.Value(-panelWidth)).current;
   const backdrop = useRef(new Animated.Value(0)).current;
   const [modalVisible, setModalVisible] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -107,7 +107,7 @@ export function JobTypeDrawer({
     backdrop.stopAnimation();
     if (visible) {
       seenOpen.current = true;
-      translateX.setValue(panelWidthRef.current);
+      translateX.setValue(-panelWidthRef.current);
       backdrop.setValue(0);
       setModalVisible(true);
       return;
@@ -118,7 +118,7 @@ export function JobTypeDrawer({
     const duration = motionMs.current === 0 ? 0 : CLOSE_MS;
     Animated.parallel([
       Animated.timing(translateX, {
-        toValue: panelWidthRef.current,
+        toValue: -panelWidthRef.current,
         duration,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: false,
@@ -163,16 +163,16 @@ export function JobTypeDrawer({
   const panResponder = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, gesture) =>
-        gesture.dx > 14 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.3,
+        gesture.dx < -14 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.3,
       onPanResponderMove: (_, gesture) => {
         const width = panelWidthRef.current || 1;
-        const next = Math.min(Math.max(0, gesture.dx), width);
+        const next = Math.min(0, Math.max(-width, gesture.dx));
         translateX.setValue(next);
-        backdrop.setValue(1 - next / width);
+        backdrop.setValue(1 + next / width);
       },
       onPanResponderRelease: (_, gesture) => {
         const width = panelWidthRef.current || 1;
-        if (gesture.dx > width * 0.28 || gesture.vx > 0.75) {
+        if (gesture.dx < -width * 0.28 || gesture.vx < -0.75) {
           onCloseRef.current();
           return;
         }
@@ -237,7 +237,7 @@ export function JobTypeDrawer({
             {
               width: panelWidth,
               backgroundColor: panelColor,
-              borderLeftColor: borderColor,
+              borderRightColor: borderColor,
               paddingTop: insets.top + Spacing.three,
               paddingBottom: insets.bottom + Spacing.three,
               transform: [{ translateX }],
@@ -248,20 +248,20 @@ export function JobTypeDrawer({
             <View style={styles.headerBar}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Close job types"
-                onPress={onClose}
-                hitSlop={8}
-                style={styles.closeButton}>
-                <MaterialCommunityIcons name="chevron-left" size={26} color={isDark ? '#F8FAFC' : '#11181C'} />
-                <Text style={[styles.closeLabel, isDark && styles.closeLabelDark]}>Close</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
                 accessibilityLabel={editing ? 'Done editing job types' : 'Edit job types'}
                 onPress={() => setEditing((current) => !current)}
                 hitSlop={8}
                 style={styles.editButton}>
                 <Text style={styles.editLabel}>{editing ? 'Done' : 'Edit'}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close job types"
+                onPress={onClose}
+                hitSlop={8}
+                style={styles.closeButton}>
+                <Text style={[styles.closeLabel, isDark && styles.closeLabelDark]}>Close</Text>
+                <MaterialCommunityIcons name="chevron-right" size={26} color={isDark ? '#F8FAFC' : '#11181C'} />
               </Pressable>
             </View>
             <ThemedText style={styles.title}>{editing ? 'Job types' : 'Start new project'}</ThemedText>
@@ -353,11 +353,11 @@ const styles = StyleSheet.create({
   panel: {
     position: 'absolute',
     top: 0,
-    right: 0,
+    left: 0,
     bottom: 0,
-    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
     shadowColor: '#0B1220',
-    shadowOffset: { width: -8, height: 0 },
+    shadowOffset: { width: 8, height: 0 },
     shadowOpacity: 0.18,
     shadowRadius: 18,
     elevation: 16,
@@ -372,18 +372,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   closeButton: {
-    alignSelf: 'flex-start',
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    marginLeft: -Spacing.two,
-    paddingRight: Spacing.two,
+    marginRight: -Spacing.two,
+    paddingLeft: Spacing.two,
   },
   editButton: {
     minHeight: 44,
     justifyContent: 'center',
     paddingHorizontal: Spacing.two,
-    marginRight: -Spacing.two,
+    marginLeft: -Spacing.two,
   },
   editLabel: {
     color: '#208AEF',
