@@ -12,6 +12,7 @@ This is a draft for the owner to review, host, and link from the app before stor
 | --- | --- | --- |
 | Account email and password | Sign-in. The password is handled by Firebase Authentication and is not stored in Firestore. | Firebase Authentication |
 | Operative name, company name, phone, email, address, website, registration number, logo | Printed on job reports and, for the operative name, burned onto evidence photos. | Firestore `settings/{user id}`, logo in Cloud Storage |
+| Job types hidden from the new-project list | Remembers which job-type buttons the tradesperson turned off, so the same list appears on each of their phones. | Firestore `settings/{user id}`, and a copy on the phone |
 | Project details | Client or agent name, site address, job reference, dates, and scope notes, so a report can be given to the client, a managing agent, or building control. | Firestore `projects` |
 | Item or location name, item id, product, and batch | Identify the piece of work the photos belong to. | Firestore location documents |
 | Photos | Before, during, and after evidence of the work. Photos can show the inside of a home and, incidentally, residents. | Cloud Storage, under the signed-in user’s folder. A stamped copy and the original are both kept. |

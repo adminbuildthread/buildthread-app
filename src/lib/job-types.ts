@@ -64,6 +64,12 @@ export type JobTypeDefinition = {
   includeCoreFields?: boolean;
   /** Drawn as the fast option in the job-type panel. */
   express?: boolean;
+  /**
+   * Picker only. False keeps this type on the new-project list.
+   * Every other type can be hidden and stays visible until the user turns it off.
+   * A hidden type still opens, displays, and exports when a job already uses it.
+   */
+  hideable?: boolean;
 };
 
 export type DraftValues = Record<string, string>;
@@ -484,6 +490,7 @@ export const JOB_TYPES: JobTypeDefinition[] = [
     projectMode: 'quick',
     includeCoreFields: false,
     express: true,
+    hideable: false,
     fields: [
       {
         id: 'siteAddress',
