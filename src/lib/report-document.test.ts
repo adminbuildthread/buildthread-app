@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { buildAwaabsReport } from './awaabs.ts';
 import { buildReportHtml, photoMatchesRange, planReportPages, type ReportJob, type ReportPhotoRecord } from './report-document.ts';
 import { defaultReportSettings, orientedPage, type ReportSettings } from './report-settings.ts';
 
@@ -78,6 +79,43 @@ test('report pages follow the selected size and include every stage photo', () =
   assert.match(html, /Riser cupboard/);
   assert.match(html, /<svg/);
   assert.equal(html.split('class="page"').length - 1, pages.length);
+});
+
+test("an Awaab's Law report keeps the hazards, deadlines, and stage photos", () => {
+  const sample = job([]);
+  const investigation = photo('before', '2026-12-10T15:00:00.000Z', 1);
+  investigation.locationId = 'awaabs-investigation';
+  investigation.note = 'Roof leak above the bedroom';
+  const pack = buildAwaabsReport({
+    details: {
+      hazard: 'significant',
+      hazards: ['damp-mould', 'excess-cold'],
+      landlord: 'River Housing',
+      awarenessDate: '04/12/2026',
+      awarenessTime: '09:30',
+      vulnerableOccupants: true,
+    },
+    progress: {
+      investigationCompletedAt: '2026-12-10T15:00:00.000Z',
+      investigationNote: 'Roof leak above the bedroom',
+      makeSafeCompletedAt: '',
+      makeSafeNote: '',
+    },
+    photos: [investigation],
+    now: new Date('2026-12-16T12:00:00.000Z'),
+  });
+  sample.awaabs = pack;
+  const html = buildReportHtml(sample, defaultReportSettings);
+  assert.match(html, /Awaab's Law evidence pack/);
+  assert.match(html, /Damp and mould, Excess cold/);
+  assert.match(html, /River Housing/);
+  assert.match(html, /Investigate by/);
+  assert.match(html, /Make safe by/);
+  assert.match(html, /Met/);
+  assert.match(html, /Roof leak above the bedroom/);
+  assert.match(html, /Investigation 1\/3/);
+  assert.match(html, /No make-safe photos filed/);
+  assert.equal(html.includes('Before 1/3'), false);
 });
 
 test('a Quick Log report lists only stages that have photos', () => {

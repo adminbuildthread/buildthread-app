@@ -1,6 +1,7 @@
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 
 import { writeAudit } from '@/lib/audit';
+import type { AwaabsProgress } from '@/lib/awaabs';
 import { getDb } from '@/lib/firebase';
 
 export async function archiveProject(projectId: string): Promise<void> {
@@ -60,6 +61,19 @@ export async function saveLocationDetails(
     summary: `Item ${input.itemCode || locationId} updated (${input.name}). Product ${input.product || '—'}, batch ${input.batch || '—'}.`,
     locationId,
   });
+}
+
+export async function saveAwaabsProgress(projectId: string, progress: AwaabsProgress, summary: string): Promise<void> {
+  await updateDoc(doc(getDb(), 'projects', projectId), { awaabsProgress: progress });
+  try {
+    await writeAudit({
+      projectId,
+      action: 'awaabs_progress',
+      summary,
+    });
+  } catch {
+    // The deadline record is already saved. A missing audit line should not undo it.
+  }
 }
 
 export async function archiveLocation(projectId: string, locationId: string, name: string): Promise<void> {

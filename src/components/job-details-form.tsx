@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { awaabsDraftPreview } from '@/lib/awaabs';
 import {
   checkFrequencyLabel,
   emptyDraft,
@@ -197,6 +198,14 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
               </ThemedText>
             </View>
           ) : null}
+          {jobType === 'awaabs-law' ? (
+            <View style={[styles.frequency, { backgroundColor: theme.backgroundElement }]}>
+              <ThemedText type="smallBold">Deadlines</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {awaabsDraftPreview(values)}
+              </ThemedText>
+            </View>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ disabled: isSaving }}
@@ -256,6 +265,22 @@ function FieldControl({
               onPress={() => onChange(option.value)}
             />
           ))}
+        </View>
+      ) : field.kind === 'multi' ? (
+        <View style={styles.stack}>
+          {field.options?.map((option) => {
+            const selected = splitMulti(value).includes(option.value);
+            return (
+              <ChoiceRow
+                key={option.value}
+                role="checkbox"
+                label={option.label}
+                subtitle={option.subtitle}
+                selected={selected}
+                onPress={() => onChange(toggleMulti(field, value, option.value))}
+              />
+            );
+          })}
         </View>
       ) : field.kind === 'choice' ? (
         <View accessibilityRole="radiogroup" style={styles.chips}>
@@ -327,22 +352,44 @@ function BooleanOption({ label, selected, onPress }: { label: string; selected: 
   );
 }
 
+function splitMulti(value: string): string[] {
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function toggleMulti(field: JobField, value: string, id: string): string {
+  const selected = new Set(splitMulti(value));
+  if (selected.has(id)) {
+    selected.delete(id);
+  } else {
+    selected.add(id);
+  }
+  return (field.options ?? [])
+    .map((option) => option.value)
+    .filter((option) => selected.has(option))
+    .join(',');
+}
+
 function ChoiceRow({
   label,
   subtitle,
   selected,
   onPress,
+  role = 'radio',
 }: {
   label: string;
   subtitle?: string;
   selected: boolean;
   onPress: () => void;
+  role?: 'radio' | 'checkbox';
 }) {
   const theme = useTheme();
   return (
     <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
+      accessibilityRole={role}
+      accessibilityState={{ selected, checked: role === 'checkbox' ? selected : undefined }}
       onPress={onPress}
       style={[
         styles.choiceRow,

@@ -24,6 +24,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AwaabsPanel } from '@/components/awaabs-panel';
 import { EvidenceStamp } from '@/components/evidence-stamp';
 import { PhotoCapture } from '@/components/photo-capture';
 import { StageReminderSheet } from '@/components/stage-reminder-sheet';
@@ -32,6 +33,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { commitEvidence, commitNoteCorrection, readCaptureContext } from '@/lib/commit-evidence';
+import { EMPTY_AWAABS_PROGRESS, readAwaabsCase, readAwaabsProgress, type AwaabsProgress } from '@/lib/awaabs';
 import { jobTypeById, readJobType, type JobTypeId } from '@/lib/job-types';
 import {
   addAnotherPrompt,
@@ -209,6 +211,8 @@ async function readProjectFields(projectId: string): Promise<{
   endDate: string;
   jobReference: string;
   jobType: JobTypeId | null;
+  jobDetails: Record<string, unknown>;
+  awaabsProgress: AwaabsProgress;
 }> {
   const [{ doc, getDoc }, { getDb }] = await Promise.all([
     import('@/lib/firestore'),
@@ -216,12 +220,15 @@ async function readProjectFields(projectId: string): Promise<{
   ]);
   const data = (await getDoc(doc(getDb(), 'projects', projectId))).data();
   const status = data?.status === 'completed' ? 'completed' : data?.status === 'archived' ? 'archived' : 'active';
+  const jobDetails = data?.jobDetails && typeof data.jobDetails === 'object' ? (data.jobDetails as Record<string, unknown>) : {};
   return {
     projectMode: data?.projectMode === 'quick' ? 'quick' : 'compliance',
     status,
     endDate: typeof data?.endDate === 'string' ? data.endDate : '',
     jobReference: typeof data?.jobReference === 'string' ? data.jobReference : '',
     jobType: readJobType(data?.jobType),
+    jobDetails,
+    awaabsProgress: readAwaabsProgress(data?.awaabsProgress),
   };
 }
 
@@ -285,6 +292,9 @@ export default function ProjectDetailsScreen() {
   const [locationsError, setLocationsError] = useState<string | null>(null);
   const [projectMode, setProjectMode] = useState<ProjectMode | null>(null);
   const [jobType, setJobType] = useState<JobTypeId | null>(null);
+  const [jobDetails, setJobDetails] = useState<Record<string, unknown>>({});
+  const [awaabsProgress, setAwaabsProgress] = useState<AwaabsProgress>(EMPTY_AWAABS_PROGRESS);
+  const [fieldsLoaded, setFieldsLoaded] = useState(false);
   const [projectStatus, setProjectStatus] = useState<ProjectStatus>('active');
   const [endDate, setEndDate] = useState('');
   const [jobReference, setJobReference] = useState('');
@@ -627,13 +637,43 @@ export default function ProjectDetailsScreen() {
     if (!id || isNewProject || !locationsLoaded) {
       return;
     }
-    void cacheProjectDetail(id, { locations, evidence, projectMode, projectStatus, endDate, jobReference });
-  }, [endDate, evidence, id, isNewProject, jobReference, locations, locationsLoaded, projectMode, projectStatus]);
+    if (!fieldsLoaded) {
+      return;
+    }
+    void cacheProjectDetail(id, {
+      locations,
+      evidence,
+      projectMode,
+      projectStatus,
+      endDate,
+      jobReference,
+      jobType,
+      jobDetails,
+      awaabsProgress,
+    });
+  }, [
+    awaabsProgress,
+    endDate,
+    evidence,
+    fieldsLoaded,
+    id,
+    isNewProject,
+    jobDetails,
+    jobReference,
+    jobType,
+    locations,
+    locationsLoaded,
+    projectMode,
+    projectStatus,
+  ]);
 
   useEffect(() => {
     if (!id || isNewProject) {
       setProjectMode(null);
       setJobType(null);
+      setJobDetails({});
+      setAwaabsProgress(EMPTY_AWAABS_PROGRESS);
+      setFieldsLoaded(false);
       return;
     }
 
@@ -646,14 +686,36 @@ export default function ProjectDetailsScreen() {
           setEndDate(fields.endDate);
           setJobReference(fields.jobReference);
           setJobType(fields.jobType);
+          setJobDetails(fields.jobDetails);
+          setAwaabsProgress(fields.awaabsProgress);
+          setFieldsLoaded(true);
         }
       })
       .catch(() => {
-        if (active) {
-          setProjectMode('compliance');
-          setProjectStatus('active');
-          setJobType(null);
+        if (!active) {
+          return;
         }
+        void readCachedProjectDetail<{
+          projectMode?: ProjectMode;
+          projectStatus?: ProjectStatus;
+          endDate?: string;
+          jobReference?: string;
+          jobType?: unknown;
+          jobDetails?: Record<string, unknown>;
+          awaabsProgress?: unknown;
+        }>(id).then((cached) => {
+          if (!active) {
+            return;
+          }
+          setProjectMode(cached?.projectMode === 'quick' ? 'quick' : 'compliance');
+          setProjectStatus(cached?.projectStatus === 'completed' || cached?.projectStatus === 'archived' ? cached.projectStatus : 'active');
+          setEndDate(cached?.endDate ?? '');
+          setJobReference(cached?.jobReference ?? '');
+          setJobType(readJobType(cached?.jobType));
+          setJobDetails(cached?.jobDetails ?? {});
+          setAwaabsProgress(readAwaabsProgress(cached?.awaabsProgress));
+          setFieldsLoaded(true);
+        });
       });
 
     return () => {
@@ -1318,6 +1380,18 @@ export default function ProjectDetailsScreen() {
               )}
             </View>
             <ThemedText style={styles.title}>{title}</ThemedText>
+            {fieldsLoaded && jobType === 'awaabs-law' ? (
+              <AwaabsPanel
+                projectId={id}
+                jobReference={jobReference}
+                archived={projectStatus === 'archived'}
+                awaabsCase={readAwaabsCase(jobDetails)}
+                progress={awaabsProgress}
+                evidence={evidence}
+                queued={queuedPhotos}
+                onProgress={setAwaabsProgress}
+              />
+            ) : null}
             {captureError ? <Text style={styles.errorText}>{captureError}</Text> : null}
             {queuedPhotos.some((item) => item.syncError) ? (
               <View style={styles.offlineBanner}>

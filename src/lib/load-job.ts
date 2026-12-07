@@ -1,3 +1,4 @@
+import { buildAwaabsReport, isAwaabsEvidenceLocation, type AwaabsReport } from '@/lib/awaabs';
 import { listStagePhotos, readEvidence } from '@/lib/evidence-record';
 import type { ProjectRecord } from '@/lib/firebase-config';
 import { resolveJobType, type JobTypeId } from '@/lib/job-types';
@@ -37,6 +38,7 @@ export type LoadedJob = {
   locations: ReportLocationRecord[];
   photos: ReportPhotoRecord[];
   audit: ReportAuditRecord[];
+  awaabs: AwaabsReport<ReportPhotoRecord> | null;
 };
 
 export class JobAccessError extends Error {
@@ -196,6 +198,7 @@ async function loadCachedJob(projectId: string, fallbackName: string | undefined
       projectName: bundled.projectName || fallbackName || 'Project',
       siteName: bundled.siteName ?? '',
       jobType: resolveJobType(bundled.jobType, bundled.projectMode),
+      awaabs: bundled.awaabs ?? null,
     };
   }
 
@@ -261,8 +264,9 @@ async function loadCachedJob(projectId: string, fallbackName: string | undefined
       registrationNumber: '',
       logoUrl: '',
       locations,
-      photos: stagePhotos(evidencePhotos, slotPhotos),
+      photos: stagePhotos(evidencePhotos, slotPhotos).filter((photo) => !isAwaabsEvidenceLocation(photo.locationId)),
       audit: [],
+      awaabs: null,
     },
     company ?? {},
   );
@@ -317,6 +321,7 @@ export async function loadJob(projectId: string, fallbackName?: string): Promise
         return photo ? [photo] : [];
       });
     });
+    const allPhotos = stagePhotos(evidencePhotos, legacyPhotos);
     const audit: ReportAuditRecord[] = auditSnapshot.docs
       .map((item) => {
         const data = item.data();
@@ -360,8 +365,16 @@ export async function loadJob(projectId: string, fallbackName?: string): Promise
       registrationNumber: company.registrationNumber ?? '',
       logoUrl: company.logoUrl ?? '',
       locations,
-      photos: stagePhotos(evidencePhotos, legacyPhotos),
+      photos: allPhotos.filter((photo) => !isAwaabsEvidenceLocation(photo.locationId)),
       audit,
+      awaabs:
+        resolveJobType(projectData.jobType, projectData.projectMode) === 'awaabs-law'
+          ? buildAwaabsReport({
+              details: projectData.jobDetails,
+              progress: projectData.awaabsProgress,
+              photos: allPhotos.filter((photo) => isAwaabsEvidenceLocation(photo.locationId)),
+            })
+          : null,
     };
     await cacheJobBundle(projectId, job);
     return job;
