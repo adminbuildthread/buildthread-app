@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAccent } from '@/components/accent-provider';
 import { JobDetailsForm } from '@/components/job-details-form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -16,6 +17,7 @@ function firstParam(value: string | string[] | undefined): string {
 }
 
 export default function NewJobTypeScreen() {
+  const accent = useAccent();
   const { jobType: jobTypeParam } = useLocalSearchParams<{ jobType: string }>();
   const jobType = firstParam(jobTypeParam);
 
@@ -25,8 +27,8 @@ export default function NewJobTypeScreen() {
         <Stack.Screen options={{ title: 'New project', headerShown: true }} />
         <SafeAreaView style={styles.missing}>
           <ThemedText>This job type is not available.</ThemedText>
-          <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}>
-            <Text style={styles.backLabel}>Go back</Text>
+          <Pressable accessibilityRole="button" onPress={() => router.back()} style={[styles.back, { backgroundColor: accent.color }]}>
+            <Text style={[styles.backLabel, { color: accent.ink }]}>Go back</Text>
           </Pressable>
         </SafeAreaView>
       </ThemedView>

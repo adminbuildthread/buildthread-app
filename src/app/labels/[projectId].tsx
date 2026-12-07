@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LabelPreview } from '@/components/label-preview';
 import { ChoiceChips, LocationChecklist, Stepper, ToggleRow } from '@/components/print-controls';
+import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -44,6 +45,7 @@ function stagesWithPhotos(photos: LoadedJob['photos'], locationId: string): stri
 }
 
 export default function LabelPrintScreen() {
+  const accent = useAccent();
   const theme = useTheme();
   const params = useLocalSearchParams<{ projectId: string; locationId?: string; name?: string }>();
   const projectId = firstParam(params.projectId);
@@ -246,8 +248,8 @@ export default function LabelPrintScreen() {
               accessibilityRole="button"
               disabled={!preset || labels.length === 0 || busy !== null}
               onPress={() => void run('print')}
-              style={[styles.primary, (!preset || labels.length === 0 || busy !== null) && styles.disabled]}>
-              {busy === 'print' ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryLabel}>Print</Text>}
+              style={[styles.primary, { backgroundColor: accent.color }, (!preset || labels.length === 0 || busy !== null) && styles.disabled]}>
+              {busy === 'print' ? <ActivityIndicator color={accent.ink} /> : <Text style={[styles.primaryLabel, { color: accent.ink }]}>Print</Text>}
             </Pressable>
             <Pressable
               accessibilityRole="button"

@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, Modal, Platform, Pressable, StyleSheet, Text,
 
 import { EvidenceStamp } from '@/components/evidence-stamp';
 import { PhotoCapture } from '@/components/photo-capture';
+import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -116,6 +117,7 @@ export function AwaabsPanel({
   onProgress: (progress: AwaabsProgress) => void;
 }) {
   const theme = useTheme();
+  const accent = useAccent();
   const [saved, setSaved] = useState(progress);
   const [notes, setNotes] = useState({
     investigation: progress.investigationNote,
@@ -471,9 +473,9 @@ export function AwaabsPanel({
                   accessibilityLabel={`Mark ${stage.title.toLowerCase()} complete`}
                   disabled={savingStage != null || stagePhotos.length === 0}
                   onPress={() => void markComplete(stage.key)}
-                  style={[styles.primary, (savingStage != null || stagePhotos.length === 0) && styles.disabled]}>
-                  {savingStage === stage.key ? <ActivityIndicator color="#FFFFFF" /> : null}
-                  <Text style={styles.primaryLabel}>{savingStage === stage.key ? 'Saving' : `Mark ${stage.title.toLowerCase()} complete`}</Text>
+                  style={[styles.primary, { backgroundColor: accent.color }, (savingStage != null || stagePhotos.length === 0) && styles.disabled]}>
+                  {savingStage === stage.key ? <ActivityIndicator color={accent.ink} /> : null}
+                  <Text style={[styles.primaryLabel, { color: accent.ink }]}>{savingStage === stage.key ? 'Saving' : `Mark ${stage.title.toLowerCase()} complete`}</Text>
                 </Pressable>
               </View>
             )}

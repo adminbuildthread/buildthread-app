@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -49,6 +50,7 @@ function saveErrorMessage(error: unknown): string {
 }
 
 export default function EditProjectScreen() {
+  const accent = useAccent();
   const { id: idParam } = useLocalSearchParams<{ id: string }>();
   const id = firstParam(idParam);
   const [name, setName] = useState('');
@@ -236,9 +238,9 @@ export default function EditProjectScreen() {
                 accessibilityState={{ disabled: isSaving || isDeleting }}
                 disabled={isSaving || isDeleting}
                 onPress={() => void saveChanges()}
-                style={[styles.submit, (isSaving || isDeleting) && styles.submitDisabled]}>
-                {isSaving ? <ActivityIndicator color="#FFFFFF" /> : null}
-                <Text style={styles.submitLabel}>{isSaving ? 'Saving' : 'Save Changes'}</Text>
+                style={[styles.submit, { backgroundColor: accent.color }, (isSaving || isDeleting) && styles.submitDisabled]}>
+                {isSaving ? <ActivityIndicator color={accent.ink} /> : null}
+                <Text style={[styles.submitLabel, { color: accent.ink }]}>{isSaving ? 'Saving' : 'Save Changes'}</Text>
               </Pressable>
 
               <Pressable

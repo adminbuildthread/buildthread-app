@@ -2,10 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import NetInfo from '@react-native-community/netinfo';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Animated,
+  AppState,
   Easing,
   Platform,
   Pressable,
@@ -22,12 +22,14 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAccent } from '@/components/accent-provider';
 import { JobTypeDrawer } from '@/components/job-type-drawer';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useProjects } from '@/hooks/use-projects';
+import { accountName, greetingLine, msUntilNextGreeting } from '@/lib/greeting';
 import { homePageStaysStill, nextCardOffset } from '@/lib/home-scroll';
 import { formatPhotoAge, formatReminderWhen } from '@/utils/reminder-format';
 
@@ -42,6 +44,7 @@ function ScrollEdgeHint({
   label: string;
   onPress: () => void;
 }) {
+  const accent = useAccent();
   return (
     <View style={[styles.scrollHint, style]} pointerEvents="box-none">
       <View
@@ -58,8 +61,8 @@ function ScrollEdgeHint({
         accessibilityLabel={label}
         hitSlop={8}
         onPress={onPress}
-        style={({ pressed }) => [styles.scrollHintChevron, pressed && styles.pressed]}>
-        <Ionicons name="chevron-forward" size={16} color="#FFFFFF" />
+        style={({ pressed }) => [styles.scrollHintChevron, { backgroundColor: accent.color }, pressed && styles.pressed]}>
+        <Ionicons name="chevron-forward" size={16} color={accent.ink} />
       </Pressable>
     </View>
   );
@@ -98,6 +101,7 @@ function HomePageBody({
 
 export default function HomeScreen() {
   const isDark = useColorScheme() === 'dark';
+  const accent = useAccent();
   const insets = useSafeAreaInsets();
   const { projects, source, errorMessage } = useProjects();
   const [projectFilter, setProjectFilter] = useState<'active' | 'completed'>('active');
@@ -110,6 +114,8 @@ export default function HomeScreen() {
   const [pendingUploads, setPendingUploads] = useState(0);
   const [syncFailures, setSyncFailures] = useState(0);
   const [now, setNow] = useState(0);
+  const [clock, setClock] = useState(() => new Date());
+  const [accountNameText, setAccountNameText] = useState('');
   const [queuedThumbs, setQueuedThumbs] = useState<
     { projectId: string; locationId: string; stage: string; localUri: string }[]
   >([]);
@@ -221,6 +227,59 @@ export default function HomeScreen() {
       const frame = requestAnimationFrame(resetProjectScroll);
       return () => cancelAnimationFrame(frame);
     }, [resetProjectScroll]),
+  );
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      const next = new Date();
+      setClock(next);
+      timer = setTimeout(refresh, msUntilNextGreeting(next));
+    };
+    refresh();
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        if (timer) {
+          clearTimeout(timer);
+        }
+        refresh();
+      }
+    });
+    return () => {
+      if (timer) {
+        clearTimeout(timer);
+      }
+      subscription.remove();
+    };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const loadName = async () => {
+        try {
+          const { getProjectAuth, requireUserId } = await import('@/lib/firebase-auth');
+          const email = getProjectAuth().currentUser?.email ?? '';
+          const fallback = accountName('', email);
+          if (active && fallback) {
+            setAccountNameText(fallback);
+          }
+          const [{ doc, getDoc }, { getDb }] = await Promise.all([import('@/lib/firestore'), import('@/lib/firebase')]);
+          const snapshot = await getDoc(doc(getDb(), 'settings', requireUserId()));
+          const stored = snapshot.exists() ? snapshot.get('operativeName') : '';
+          const name = accountName(typeof stored === 'string' ? stored : '', email);
+          if (active) {
+            setAccountNameText(name);
+          }
+        } catch {
+          // The greeting still shows if the name cannot be read.
+        }
+      };
+      void loadName();
+      return () => {
+        active = false;
+      };
+    }, []),
   );
 
   useEffect(() => {
@@ -483,28 +542,24 @@ export default function HomeScreen() {
         <HomePageBody scroll={homeScrolls} onContentLayout={measureHomeContent}>
         <View style={styles.header}>
           <View style={styles.headerRow}>
-            <View style={styles.headerCopy}>
-              <ThemedText type="small" themeColor="textSecondary" style={styles.brand}>
-                BuildThread
-              </ThemedText>
-            </View>
+            <ThemedText type="small" themeColor="textSecondary" style={styles.brand}>
+              BuildThread
+            </ThemedText>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Company Profile"
-              onPress={() => router.push('/company-profile')}
+              accessibilityLabel="Settings"
+              onPress={() => router.push('/settings')}
               style={({ pressed }) => [
-                styles.profileButton,
+                styles.settingsButton,
                 isDark ? styles.profileButtonDark : styles.profileButtonLight,
                 pressed && styles.pressed,
               ]}>
-              <SymbolView
-                name={{ ios: 'building.2.fill', android: 'apartment', web: 'apartment' }}
-                size={16}
-                tintColor={isDark ? '#FFFFFF' : '#11181C'}
-              />
-              <Text style={[styles.profileButtonLabel, isDark && styles.profileButtonLabelDark]}>Company Profile</Text>
+              <Ionicons name="settings" size={22} color={accent.color} />
             </Pressable>
           </View>
+          <ThemedText type="small" themeColor="textSecondary">
+            {greetingLine(clock, accountNameText)}
+          </ThemedText>
           <ThemedText style={styles.heading}>Your Projects</ThemedText>
           {pendingUploads > 0 ? (
             <ThemedText type="small" style={styles.pendingUploads}>
@@ -539,8 +594,11 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityState={{ selected: projectFilter === 'active' }}
             onPress={() => setProjectFilter('active')}
-            style={[styles.filterSegment, projectFilter === 'active' && styles.filterSegmentSelected]}>
-            <Text style={[styles.filterLabel, projectFilter === 'active' && styles.filterLabelSelected]}>
+            style={[
+              styles.filterSegment,
+              projectFilter === 'active' && [styles.filterSegmentSelected, { backgroundColor: accent.color }],
+            ]}>
+            <Text style={[styles.filterLabel, projectFilter === 'active' && [styles.filterLabelSelected, { color: accent.ink }]]}>
               Active ({activeProjects.length})
             </Text>
           </Pressable>
@@ -548,8 +606,12 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityState={{ selected: projectFilter === 'completed' }}
             onPress={() => setProjectFilter('completed')}
-            style={[styles.filterSegment, projectFilter === 'completed' && styles.filterSegmentSelected]}>
-            <Text style={[styles.filterLabel, projectFilter === 'completed' && styles.filterLabelSelected]}>
+            style={[
+              styles.filterSegment,
+              projectFilter === 'completed' && [styles.filterSegmentSelected, { backgroundColor: accent.color }],
+            ]}>
+            <Text
+              style={[styles.filterLabel, projectFilter === 'completed' && [styles.filterLabelSelected, { color: accent.ink }]]}>
               Completed ({completedProjects.length})
             </Text>
           </Pressable>
@@ -674,19 +736,19 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityLabel="Start new project"
             onPress={() => setJobTypePickerOpen(true)}
-            style={[styles.startCard, { width: startWidth, borderRadius: startRadius }]}>
+            style={[styles.startCard, { width: startWidth, borderRadius: startRadius, backgroundColor: accent.color, shadowColor: accent.color }]}>
             <Animated.View style={[styles.expandedContent, { opacity: expandedOpacity }]} pointerEvents="none">
               <View style={styles.plusBadge}>
-                <Text style={styles.plus}>+</Text>
+                <Text style={[styles.plus, { color: accent.ink }]}>+</Text>
               </View>
               <View style={styles.startTitleWrap}>
-                <Text style={styles.startTitleHorizontal}>Start New Project</Text>
+                <Text style={[styles.startTitleHorizontal, { color: accent.ink }]}>Start New Project</Text>
               </View>
             </Animated.View>
             <Animated.View style={[styles.collapsedContent, { opacity: collapsedOpacity }]} pointerEvents="none">
               <View style={styles.collapsedPlus}>
                 <View style={styles.plusBadge}>
-                  <Text style={styles.plus}>+</Text>
+                  <Text style={[styles.plus, { color: accent.ink }]}>+</Text>
                 </View>
               </View>
             </Animated.View>
@@ -799,9 +861,9 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityLabel="Scan a location label"
             onPress={() => router.push('/scan-label')}
-            style={styles.scanButton}>
-            <Ionicons name="qr-code-outline" size={20} color="#FFFFFF" />
-            <Text style={styles.scanButtonLabel}>Scan label</Text>
+            style={[styles.scanButton, { backgroundColor: accent.color }]}>
+            <Ionicons name="qr-code-outline" size={20} color={accent.ink} />
+            <Text style={[styles.scanButtonLabel, { color: accent.ink }]}>Scan label</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -858,22 +920,16 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.three,
   },
-  headerCopy: {
-    flex: 1,
-    gap: Spacing.one,
-  },
-  profileButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.one,
-    minHeight: 40,
+  settingsButton: {
+    width: 40,
+    height: 40,
     borderRadius: 20,
-    paddingHorizontal: Spacing.three,
-    marginTop: Spacing.one,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scanDock: {
     paddingHorizontal: Spacing.four,
@@ -908,15 +964,6 @@ const styles = StyleSheet.create({
   },
   profileButtonDark: {
     backgroundColor: '#212225',
-  },
-  profileButtonLabel: {
-    color: '#11181C',
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '700',
-  },
-  profileButtonLabelDark: {
-    color: '#FFFFFF',
   },
   brand: {
     fontSize: 17,

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAccent } from '@/components/accent-provider';
 import { privacyPolicyUrl } from '@/constants/legal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -19,6 +20,7 @@ import { Spacing } from '@/constants/theme';
 import { openExternalUrl } from '@/lib/open-url';
 
 export function VerifyEmail({ email, onRefresh }: { email: string; onRefresh: () => void }) {
+  const accent = useAccent();
   const [message, setMessage] = useState('Open the verification email, then come back and tap I have verified.');
   const [busy, setBusy] = useState(false);
   const scrollRef = useRef<{ scrollToEnd: (options?: { animated?: boolean }) => void } | null>(null);
@@ -115,9 +117,9 @@ export function VerifyEmail({ email, onRefresh }: { email: string; onRefresh: ()
             accessibilityRole="button"
             disabled={busy}
             onPress={() => void confirmed()}
-            style={[styles.primary, busy && styles.disabled]}>
-            {busy ? <ActivityIndicator color="#FFFFFF" /> : null}
-            <Text style={styles.primaryLabel}>I have verified</Text>
+            style={[styles.primary, { backgroundColor: accent.color }, busy && styles.disabled]}>
+            {busy ? <ActivityIndicator color={accent.ink} /> : null}
+            <Text style={[styles.primaryLabel, { color: accent.ink }]}>I have verified</Text>
           </Pressable>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => void resend()} style={styles.secondary}>
             <Text style={styles.secondaryLabel}>Resend email</Text>

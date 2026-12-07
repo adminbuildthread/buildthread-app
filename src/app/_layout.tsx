@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, useColorScheme, View } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 
+import { AccentProvider } from '@/components/accent-provider';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { VerifyEmail } from '@/components/verify-email';
 import { parseLocationPath } from '@/lib/location-links';
@@ -143,6 +144,7 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <AccentProvider>
       <AnimatedSplashOverlay />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="login" options={{ headerShown: false }} />
@@ -155,7 +157,18 @@ export default function RootLayout() {
           name="edit-project/[id]"
           options={{ presentation: 'modal', headerShown: true, title: 'Edit Project' }}
         />
-        <Stack.Screen name="company-profile" options={{ headerShown: true, title: 'Company Profile' }} />
+        <Stack.Screen
+          name="company-profile"
+          options={{ headerShown: true, title: 'Company Profile', presentation: 'card', animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="colour-profile"
+          options={{ headerShown: true, title: 'Colour Profile', presentation: 'card', animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="settings"
+          options={{ headerShown: false, presentation: 'transparentModal', animation: 'none', gestureEnabled: false }}
+        />
         <Stack.Screen name="project/[id]" options={{ headerShown: true }} />
         <Stack.Screen name="labels/[projectId]" options={{ headerShown: true, title: 'QR Labels' }} />
         <Stack.Screen name="report/[projectId]" options={{ headerShown: true, title: 'Job Report' }} />
@@ -168,6 +181,7 @@ export default function RootLayout() {
         </View>
       ) : null}
       {user && !user.emailVerified ? <VerifyEmail email={user.email} onRefresh={refreshUser} /> : null}
+      </AccentProvider>
     </ThemeProvider>
   );
 }

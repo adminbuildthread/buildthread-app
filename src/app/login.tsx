@@ -17,6 +17,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { privacyPolicyUrl } from '@/constants/legal';
 import { Spacing } from '@/constants/theme';
+import { useAccent } from '@/components/accent-provider';
 import { useTheme } from '@/hooks/use-theme';
 import { firebaseConfigError } from '@/lib/firebase-config';
 import { openExternalUrl } from '@/lib/open-url';
@@ -50,6 +51,7 @@ function authErrorMessage(error: unknown): string {
 
 export default function LoginScreen() {
   const theme = useTheme();
+  const accent = useAccent();
   const [mode, setMode] = useState<'sign-in' | 'create'>('sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -132,8 +134,8 @@ export default function LoginScreen() {
                   setMode('sign-in');
                   setErrorMessage('');
                 }}
-                style={[styles.toggleItem, mode === 'sign-in' && styles.toggleItemSelected]}>
-                <Text style={[styles.toggleLabel, mode === 'sign-in' && styles.toggleLabelSelected]}>Sign In</Text>
+                style={[styles.toggleItem, mode === 'sign-in' && [styles.toggleItemSelected, { backgroundColor: accent.color }]]}>
+                <Text style={[styles.toggleLabel, mode === 'sign-in' && [styles.toggleLabelSelected, { color: accent.ink }]]}>Sign In</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -142,8 +144,8 @@ export default function LoginScreen() {
                   setMode('create');
                   setErrorMessage('');
                 }}
-                style={[styles.toggleItem, mode === 'create' && styles.toggleItemSelected]}>
-                <Text style={[styles.toggleLabel, mode === 'create' && styles.toggleLabelSelected]}>Create Account</Text>
+                style={[styles.toggleItem, mode === 'create' && [styles.toggleItemSelected, { backgroundColor: accent.color }]]}>
+                <Text style={[styles.toggleLabel, mode === 'create' && [styles.toggleLabelSelected, { color: accent.ink }]]}>Create Account</Text>
               </Pressable>
             </View>
 
@@ -175,9 +177,9 @@ export default function LoginScreen() {
               accessibilityState={{ disabled: isSubmitting || setupError != null }}
               disabled={isSubmitting || setupError != null}
               onPress={() => void submit()}
-              style={[styles.submit, (isSubmitting || setupError) && styles.submitDisabled]}>
-              {isSubmitting ? <ActivityIndicator color="#FFFFFF" /> : null}
-              <Text style={styles.submitLabel}>
+              style={[styles.submit, { backgroundColor: accent.color }, (isSubmitting || setupError) && styles.submitDisabled]}>
+              {isSubmitting ? <ActivityIndicator color={accent.ink} /> : null}
+              <Text style={[styles.submitLabel, { color: accent.ink }]}>
                 {isSubmitting ? 'Please wait' : mode === 'create' ? 'Create Account' : 'Sign In'}
               </Text>
             </Pressable>
