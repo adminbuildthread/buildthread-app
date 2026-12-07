@@ -17,10 +17,12 @@ import {
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  type ScrollViewInstance,
   type StyleProp,
+  type ViewInstance,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { JobTypeDrawer } from '@/components/job-type-drawer';
 import { ThemedText } from '@/components/themed-text';
@@ -28,6 +30,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useProjects } from '@/hooks/use-projects';
+import { homePageCanScroll, obscuredScrollBottom } from '@/lib/home-scroll';
 import { formatPhotoAge, formatReminderWhen } from '@/utils/reminder-format';
 
 function ScrollEdgeHint({ isDark, style }: { isDark: boolean; style?: StyleProp<ViewStyle> }) {
@@ -72,7 +75,42 @@ export default function HomeScreen() {
   const completedProjects = projects.filter((project) => project.status === 'completed' || project.status === 'archived');
   const visibleProjects = projectFilter === 'completed' ? completedProjects : activeProjects;
   const hasVisibleProjects = visibleProjects.length > 0;
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: windowHeight } = useWindowDimensions();
+  const bottomInset = useSafeAreaInsets().bottom;
+  const homeFrameRef = useRef<ViewInstance | null>(null);
+  const homeScrollRef = useRef<ScrollViewInstance | null>(null);
+  const homeViewportHeight = useRef(0);
+  const homeContentHeight = useRef(0);
+  const obscuredBottomRef = useRef(0);
+  const homeScrollsRef = useRef(false);
+  const [homeScrolls, setHomeScrolls] = useState(false);
+  const publishHomeScroll = useCallback(() => {
+    const next = homePageCanScroll(homeContentHeight.current, homeViewportHeight.current, obscuredBottomRef.current);
+    if (homeScrollsRef.current && !next) {
+      homeScrollRef.current?.scrollTo({ y: 0, animated: false });
+    }
+    if (homeScrollsRef.current !== next) {
+      homeScrollsRef.current = next;
+      setHomeScrolls(next);
+    }
+  }, []);
+  const readObscuredBottom = useCallback(() => {
+    const frame = homeFrameRef.current;
+    if (frame == null) {
+      return;
+    }
+    frame.measureInWindow((_x, pageY, _width, height) => {
+      if (!(height > 0)) {
+        return;
+      }
+      obscuredBottomRef.current = obscuredScrollBottom(windowHeight, pageY, height, bottomInset);
+      publishHomeScroll();
+    });
+  }, [bottomInset, publishHomeScroll, windowHeight]);
+  useEffect(() => {
+    const frame = requestAnimationFrame(readObscuredBottom);
+    return () => cancelAnimationFrame(frame);
+  }, [readObscuredBottom]);
   const emptyCardWidth = Math.min(CARD_WIDTH, Math.max(0, screenWidth - EMPTY_ROW_INSET));
   const projectStride = CARD_WIDTH + Spacing.three;
   const projectCenterInset = Math.max(0, (screenWidth - CARD_WIDTH) / 2);
@@ -387,10 +425,38 @@ export default function HomeScreen() {
       return (Number.isNaN(leftTime) ? 0 : leftTime) - (Number.isNaN(rightTime) ? 0 : rightTime);
     });
 
+  // A vertical ScrollView bounces even when its content fits. On a phone,
+  // keep the page still unless that content is taller than the space above
+  // the tab bar. Web leaves scrolling enabled so the horizontal rows still
+  // receive drags.
+  const homeScrollEnabled = Platform.OS === 'web' || homeScrolls;
+
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <ScrollView style={styles.homeScroll} contentContainerStyle={styles.homeScrollContent} keyboardShouldPersistTaps="handled">
+        <View
+          ref={homeFrameRef}
+          collapsable={false}
+          style={styles.homeScroll}
+          onLayout={(event) => {
+            homeViewportHeight.current = event.nativeEvent.layout.height;
+            publishHomeScroll();
+            readObscuredBottom();
+          }}>
+        <ScrollView
+          ref={homeScrollRef}
+          style={styles.homeScroll}
+          contentContainerStyle={styles.homeScrollContent}
+          keyboardShouldPersistTaps="handled"
+          scrollEnabled={homeScrollEnabled}
+          bounces={homeScrolls}
+          alwaysBounceVertical={false}
+          overScrollMode={homeScrolls ? 'auto' : 'never'}
+          showsVerticalScrollIndicator={homeScrolls}
+          onContentSizeChange={(_width, height) => {
+            homeContentHeight.current = height;
+            publishHomeScroll();
+          }}>
         <View style={styles.header}>
           <View style={styles.headerRow}>
             <View style={styles.headerCopy}>
@@ -685,6 +751,7 @@ export default function HomeScreen() {
           </Animated.View>
         ) : null}
         </ScrollView>
+        </View>
       </SafeAreaView>
       <JobTypeDrawer
         visible={jobTypePickerOpen}
