@@ -47,6 +47,16 @@ function job(photos: ReportPhotoRecord[]): ReportJob {
   };
 }
 
+test('archived locations are left out of the report', () => {
+  const sample = job([photo('before', '2026-03-15T12:00:00.000Z', 1)]);
+  sample.locations[1] = { ...sample.locations[1], archived: true };
+  sample.photos.push({ ...photo('after', '2026-03-16T12:00:00.000Z', 1), id: 'archived-photo', locationId: 'loc-2' });
+  const html = buildReportHtml(sample, defaultReportSettings);
+  assert.match(html, /Riser cupboard/);
+  assert.doesNotMatch(html, /Door 4/);
+  assert.doesNotMatch(html, /archived-photo/);
+});
+
 test('date filter keeps only photos inside the range', () => {
   const inside = photo('before', '2026-03-15T12:00:00.000Z', 1);
   const outside = photo('during', '2026-04-02T12:00:00.000Z', 1);

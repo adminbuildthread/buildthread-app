@@ -70,6 +70,8 @@ export type ProjectRecord = {
   /** Resolved job type. Missing stored values are passive fire. */
   jobType?: JobTypeId;
   locationNames?: string[];
+  archivedLocationCount?: number;
+  coverPhotoUrl?: string;
   projectMode?: 'compliance' | 'quick';
   pendingCompliance?: PendingCompliancePhoto[];
   status?: 'active' | 'completed' | 'archived';

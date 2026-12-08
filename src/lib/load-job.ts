@@ -35,6 +35,7 @@ export type LoadedJob = {
   companyWebsite: string;
   registrationNumber: string;
   logoUrl: string;
+  coverPhotoUrl: string;
   locations: ReportLocationRecord[];
   photos: ReportPhotoRecord[];
   audit: ReportAuditRecord[];
@@ -263,6 +264,7 @@ async function loadCachedJob(projectId: string, fallbackName: string | undefined
       companyWebsite: '',
       registrationNumber: '',
       logoUrl: '',
+      coverPhotoUrl: project?.coverPhotoUrl || '',
       locations,
       photos: stagePhotos(evidencePhotos, slotPhotos).filter((photo) => !isAwaabsEvidenceLocation(photo.locationId)),
       audit: [],
@@ -364,6 +366,7 @@ export async function loadJob(projectId: string, fallbackName?: string): Promise
       companyWebsite: company.website ?? '',
       registrationNumber: company.registrationNumber ?? '',
       logoUrl: company.logoUrl ?? '',
+      coverPhotoUrl: readText(projectData.coverPhotoUrl),
       locations,
       photos: allPhotos.filter((photo) => !isAwaabsEvidenceLocation(photo.locationId)),
       audit,

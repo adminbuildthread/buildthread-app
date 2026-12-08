@@ -235,7 +235,11 @@ export default function ReportSetupScreen() {
                 </View>
                 <Field label="Footer" value={settings.footerText} onChange={(footerText) => update({ footerText })} />
                 <ThemedText type="smallBold">Locations</ThemedText>
-                <LocationChecklist locations={job.locations} selected={settings.locationIds} onChange={(locationIds) => update({ locationIds })} />
+                <LocationChecklist
+                  locations={job.locations.filter((location) => !location.archived)}
+                  selected={settings.locationIds}
+                  onChange={(locationIds) => update({ locationIds })}
+                />
               </>
             ) : null}
           </ScrollView>

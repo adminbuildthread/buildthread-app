@@ -70,14 +70,14 @@ service cloud.firestore {
             'archivedAt',
             'locationNames'
           ]);
-        allow delete: if projectOwner(projectId) && accountDeletionRequested();
+        allow delete: if projectOwner(projectId);
       }
 
       match /evidence/{evidenceId} {
         allow read: if projectOwner(projectId);
         allow create: if projectOwner(projectId) && evidenceCreateValid();
         allow update: if false;
-        allow delete: if projectOwner(projectId) && accountDeletionRequested();
+        allow delete: if projectOwner(projectId);
       }
 
       match /audit/{auditId} {

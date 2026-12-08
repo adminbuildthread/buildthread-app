@@ -230,6 +230,30 @@ export default function HomeScreen() {
   );
 
   useEffect(() => {
+    const uncounted = projects.filter((project) => project.archivedLocationCount == null);
+    if (source !== 'live' || uncounted.length === 0) {
+      return;
+    }
+    let active = true;
+    void Promise.all([import('@/lib/firestore'), import('@/lib/firebase')]).then(async ([{ collection, doc, getDocs, query, updateDoc, where }, { getDb }]) => {
+      await Promise.all(
+        uncounted.map(async (project) => {
+          const snapshot = await getDocs(
+            query(collection(getDb(), 'projects', project.id, 'locations'), where('archived', '==', true)),
+          );
+          if (!active) {
+            return;
+          }
+          await updateDoc(doc(getDb(), 'projects', project.id), { archivedLocationCount: snapshot.size });
+        }),
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [projects, source]);
+
+  useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
       const next = new Date();
@@ -256,28 +280,45 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      const loadName = async () => {
+      let unsubscribe = () => {};
+
+      const loadName = async (email: string, displayName: string) => {
+        const fallback = accountName(displayName, email);
+        if (active && fallback) {
+          setAccountNameText(fallback);
+        }
         try {
-          const { getProjectAuth, requireUserId } = await import('@/lib/firebase-auth');
-          const email = getProjectAuth().currentUser?.email ?? '';
-          const fallback = accountName('', email);
-          if (active && fallback) {
-            setAccountNameText(fallback);
-          }
-          const [{ doc, getDoc }, { getDb }] = await Promise.all([import('@/lib/firestore'), import('@/lib/firebase')]);
+          const [{ doc, getDoc }, { getDb }, { requireUserId }] = await Promise.all([
+            import('@/lib/firestore'),
+            import('@/lib/firebase'),
+            import('@/lib/firebase-auth'),
+          ]);
           const snapshot = await getDoc(doc(getDb(), 'settings', requireUserId()));
           const stored = snapshot.exists() ? snapshot.get('operativeName') : '';
-          const name = accountName(typeof stored === 'string' ? stored : '', email);
-          if (active) {
+          const name = accountName(typeof stored === 'string' ? stored : displayName, email);
+          if (active && name) {
             setAccountNameText(name);
           }
         } catch {
-          // The greeting still shows if the name cannot be read.
+          // Keep the signed-in name already shown.
         }
       };
-      void loadName();
+
+      void import('@/lib/firebase-auth').then(({ getProjectAuth, onAuthStateChanged }) => {
+        if (!active) {
+          return;
+        }
+        unsubscribe = onAuthStateChanged(getProjectAuth(), (user) => {
+          if (!active || !user) {
+            return;
+          }
+          void loadName(user.email ?? '', user.displayName ?? '');
+        });
+      });
+
       return () => {
         active = false;
+        unsubscribe();
       };
     }, []),
   );
@@ -557,7 +598,7 @@ export default function HomeScreen() {
               <Ionicons name="settings" size={22} color={accent.color} />
             </Pressable>
           </View>
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="small" themeColor="textSecondary" style={styles.greeting}>
             {greetingLine(clock, accountNameText)}
           </ThemedText>
           <ThemedText style={styles.heading}>Your Projects</ThemedText>
@@ -664,25 +705,32 @@ export default function HomeScreen() {
                     isDark ? styles.cardDark : styles.cardLight,
                     pressed && styles.pressed,
                   ]}>
+                  {project.coverPhotoUrl ? (
+                    <>
+                      <Image source={{ uri: project.coverPhotoUrl }} style={styles.cardCover} contentFit="cover" />
+                      <View style={styles.cardScrim} />
+                    </>
+                  ) : null}
                   <View style={[styles.statusRow, project.status === 'active' && styles.statusRowActive]}>
                     <View style={[styles.statusDot, project.status === 'active' ? styles.statusDotActive : styles.statusDotComplete]} />
                     <Text
                       style={[
                         styles.statusLabel,
-                        project.status === 'active' ? styles.statusLabelActive : styles.statusLabelComplete,
-                        isDark && project.status === 'active' && styles.statusLabelActiveDark,
-                        isDark && project.status !== 'active' && styles.statusLabelDark,
+                        project.coverPhotoUrl && styles.statusLabelOnCover,
+                        !project.coverPhotoUrl && (project.status === 'active' ? styles.statusLabelActive : styles.statusLabelComplete),
+                        !project.coverPhotoUrl && isDark && project.status === 'active' && styles.statusLabelActiveDark,
+                        !project.coverPhotoUrl && isDark && project.status !== 'active' && styles.statusLabelDark,
                       ]}>
                       {project.status === 'archived' ? 'Archived' : project.status === 'completed' ? 'Completed' : 'Active'}
                     </Text>
                   </View>
                   {project.status === 'completed' ? (
-                    <Text style={[styles.projectName, isDark && styles.projectNameDark]} numberOfLines={2}>
+                    <Text style={[styles.projectName, project.coverPhotoUrl ? styles.projectNameOnCover : isDark && styles.projectNameDark]} numberOfLines={2}>
                       {project.name}
                     </Text>
                   ) : (
                     <View style={styles.projectNameWrap} pointerEvents="none">
-                      <Text style={[styles.projectName, isDark && styles.projectNameDark]} numberOfLines={2}>
+                      <Text style={[styles.projectName, project.coverPhotoUrl ? styles.projectNameOnCover : isDark && styles.projectNameDark]} numberOfLines={2}>
                         {project.name}
                       </Text>
                     </View>
@@ -696,21 +744,33 @@ export default function HomeScreen() {
                   ) : null}
                 </Pressable>
                 <View style={styles.cardActions} pointerEvents="box-none">
+                  {(project.archivedLocationCount ?? 0) > 0 ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Archived locations on ${project.name}`}
+                      hitSlop={8}
+                      onPress={() =>
+                        router.push({ pathname: '/project/[id]', params: { id: project.id, name: project.name, archived: '1' } })
+                      }
+                      style={[styles.cardAction, isDark || project.coverPhotoUrl ? styles.cardActionDark : styles.cardActionLight]}>
+                      <Ionicons name="archive-outline" size={22} color={isDark || project.coverPhotoUrl ? '#F8FAFC' : '#344054'} />
+                    </TouchableOpacity>
+                  ) : null}
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel={`Edit ${project.name}`}
                     hitSlop={8}
                     onPress={() => router.push({ pathname: '/edit-project/[id]', params: { id: project.id } })}
-                    style={[styles.cardAction, isDark ? styles.cardActionDark : styles.cardActionLight]}>
-                    <Ionicons name="create-outline" size={22} color={isDark ? '#F8FAFC' : '#344054'} />
+                    style={[styles.cardAction, isDark || project.coverPhotoUrl ? styles.cardActionDark : styles.cardActionLight]}>
+                    <Ionicons name="create-outline" size={22} color={isDark || project.coverPhotoUrl ? '#F8FAFC' : '#344054'} />
                   </TouchableOpacity>
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel={`Report for ${project.name}`}
                     hitSlop={8}
                     onPress={() => openReport(project.id, project.name)}
-                    style={[styles.cardAction, isDark ? styles.cardActionDark : styles.cardActionLight]}>
-                    <Ionicons name="document-text-outline" size={22} color={isDark ? '#F8FAFC' : '#344054'} />
+                    style={[styles.cardAction, isDark || project.coverPhotoUrl ? styles.cardActionDark : styles.cardActionLight]}>
+                    <Ionicons name="document-text-outline" size={22} color={isDark || project.coverPhotoUrl ? '#F8FAFC' : '#344054'} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -857,14 +917,24 @@ export default function HomeScreen() {
             isDark ? styles.scanDockDark : styles.scanDockLight,
             { paddingBottom: Math.max(insets.bottom, Spacing.three) },
           ]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Scan a location label"
-            onPress={() => router.push('/scan-label')}
-            style={[styles.scanButton, { backgroundColor: accent.color }]}>
-            <Ionicons name="qr-code-outline" size={20} color={accent.ink} />
-            <Text style={[styles.scanButtonLabel, { color: accent.ink }]}>Scan label</Text>
-          </Pressable>
+          <View style={styles.dockRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Scan a location label"
+              onPress={() => router.push('/scan-label')}
+              style={[styles.scanButton, { backgroundColor: accent.color }]}>
+              <Ionicons name="qr-code-outline" size={20} color={accent.ink} />
+              <Text style={[styles.scanButtonLabel, { color: accent.ink }]}>Scan label</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Search"
+              onPress={() => router.push('/search')}
+              style={[styles.scanButton, { backgroundColor: accent.color }]}>
+              <Ionicons name="search" size={20} color={accent.ink} />
+              <Text style={[styles.scanButtonLabel, { color: accent.ink }]}>Search</Text>
+            </Pressable>
+          </View>
         </View>
       </SafeAreaView>
       <JobTypeDrawer
@@ -921,8 +991,8 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.three,
+    justifyContent: 'flex-end',
+    gap: Spacing.two,
   },
   settingsButton: {
     width: 40,
@@ -944,7 +1014,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#000000',
     borderTopColor: '#2E3135',
   },
+  dockRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
   scanButton: {
+    flex: 1,
     minHeight: 52,
     borderRadius: 16,
     backgroundColor: '#208AEF',
@@ -952,6 +1027,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.two,
+    paddingHorizontal: Spacing.two,
   },
   scanButtonLabel: {
     color: '#FFFFFF',
@@ -968,6 +1044,10 @@ const styles = StyleSheet.create({
   brand: {
     fontSize: 17,
     lineHeight: 22,
+  },
+  greeting: {
+    fontStyle: 'italic',
+    paddingRight: Spacing.two,
   },
   heading: {
     fontSize: 28,
@@ -1255,7 +1335,15 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     justifyContent: 'space-between',
     borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
     ...cardShadow,
+  },
+  cardCover: {
+    ...StyleSheet.absoluteFill,
+  },
+  cardScrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
   },
   cardLight: {
     backgroundColor: '#FFFFFF',
@@ -1284,6 +1372,12 @@ const styles = StyleSheet.create({
   },
   statusDotComplete: {
     backgroundColor: '#12B76A',
+  },
+  statusLabelOnCover: {
+    color: '#FFFFFF',
+  },
+  projectNameOnCover: {
+    color: '#FFFFFF',
   },
   statusLabel: {
     fontSize: 12,

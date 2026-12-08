@@ -166,6 +166,10 @@ export default function RootLayout() {
           options={{ headerShown: true, title: 'Colour Profile', presentation: 'card', animation: 'slide_from_right' }}
         />
         <Stack.Screen
+          name="search"
+          options={{ headerShown: true, title: 'Search', presentation: 'card', animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
           name="settings"
           options={{ headerShown: false, presentation: 'transparentModal', animation: 'none', gestureEnabled: false }}
         />

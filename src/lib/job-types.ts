@@ -142,7 +142,7 @@ const CORE_FIELDS: JobField[] = [
     required: true,
     requiredMessage: 'Enter the address.',
     placeholder: '12 High Street',
-    autoCapitalize: 'characters',
+    autoCapitalize: 'words',
   },
   {
     id: 'postcode',
