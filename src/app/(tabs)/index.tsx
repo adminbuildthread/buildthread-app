@@ -702,16 +702,20 @@ export default function HomeScreen() {
                   }
                   style={({ pressed }) => [
                     styles.card,
-                    isDark ? styles.cardDark : styles.cardLight,
+                    project.coverPhotoUrl ? styles.cardCovered : isDark ? styles.cardDark : styles.cardLight,
                     pressed && styles.pressed,
                   ]}>
                   {project.coverPhotoUrl ? (
-                    <>
-                      <Image source={{ uri: project.coverPhotoUrl }} style={styles.cardCover} contentFit="cover" />
-                      <View style={styles.cardScrim} />
-                    </>
+                    <Image
+                      source={{ uri: project.coverPhotoUrl }}
+                      style={styles.cardCover}
+                      contentFit="cover"
+                      cachePolicy="none"
+                      accessibilityLabel=""
+                    />
                   ) : null}
-                  <View style={[styles.statusRow, project.status === 'active' && styles.statusRowActive]}>
+                  {project.coverPhotoUrl ? <View pointerEvents="none" style={styles.cardScrim} /> : null}
+                  <View style={[styles.statusRow, project.status === 'active' && styles.statusRowActive, styles.cardForeground]}>
                     <View style={[styles.statusDot, project.status === 'active' ? styles.statusDotActive : styles.statusDotComplete]} />
                     <Text
                       style={[
@@ -725,12 +729,12 @@ export default function HomeScreen() {
                     </Text>
                   </View>
                   {project.status === 'completed' ? (
-                    <Text style={[styles.projectName, project.coverPhotoUrl ? styles.projectNameOnCover : isDark && styles.projectNameDark]} numberOfLines={2}>
+                    <Text style={[styles.projectName, styles.cardForeground, project.coverPhotoUrl ? styles.projectNameOnCover : isDark && styles.projectNameDark]} numberOfLines={2}>
                       {project.name}
                     </Text>
                   ) : (
                     <View style={styles.projectNameWrap} pointerEvents="none">
-                      <Text style={[styles.projectName, project.coverPhotoUrl ? styles.projectNameOnCover : isDark && styles.projectNameDark]} numberOfLines={2}>
+                      <Text style={[styles.projectName, styles.cardForeground, project.coverPhotoUrl ? styles.projectNameOnCover : isDark && styles.projectNameDark]} numberOfLines={2}>
                         {project.name}
                       </Text>
                     </View>
@@ -1338,12 +1342,29 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...cardShadow,
   },
+  cardCovered: {
+    backgroundColor: '#111111',
+    borderColor: 'transparent',
+  },
   cardCover: {
-    ...StyleSheet.absoluteFill,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: CARD_WIDTH,
+    height: CARD_HEIGHT,
+    zIndex: 0,
   },
   cardScrim: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.42)',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: CARD_WIDTH,
+    height: CARD_HEIGHT,
+    zIndex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+  },
+  cardForeground: {
+    zIndex: 2,
   },
   cardLight: {
     backgroundColor: '#FFFFFF',
