@@ -48,7 +48,14 @@ import {
 } from '@/lib/evidence-record';
 import { cacheProjectDetail, readCachedProjectDetail } from '@/lib/local-cache';
 import { prepareCapture, type PreparedCapture } from '@/lib/prepare-capture';
-import { archiveLocation, completeProject, reopenProject as reopenStoredProject, saveLocationDetails } from '@/lib/project-actions';
+import {
+  archiveLocation,
+  completeProject,
+  deleteLocationCompletely,
+  reopenProject as reopenStoredProject,
+  restoreLocation,
+  saveLocationDetails,
+} from '@/lib/project-actions';
 import type { QueuedPhoto } from '@/utils/offlineQueue';
 import { buildPendingCompliance, readPendingCompliance, samePendingCompliance } from '@/utils/pendingCompliance';
 import { formatReminderWhen } from '@/utils/reminder-format';
@@ -295,14 +302,16 @@ function slotLocked(stage: SlotStage, location: ProjectLocation, isQuick: boolea
 export default function ProjectDetailsScreen() {
   const theme = useTheme();
   const accent = useAccent();
-  const { id: idParam, name: nameParam, locationId: locationIdParam } = useLocalSearchParams<{
+  const { id: idParam, name: nameParam, locationId: locationIdParam, archived: archivedParam } = useLocalSearchParams<{
     id: string;
     name?: string;
     locationId?: string;
+    archived?: string;
   }>();
   const id = firstParam(idParam);
   const name = firstParam(nameParam);
   const focusLocationId = firstParam(locationIdParam);
+  const showingArchived = firstParam(archivedParam) === '1';
   const isNewProject = id === 'new';
   const title = isNewProject ? 'Start New Project' : name || 'Project';
   const scrollRef = useRef<{ scrollTo: (options: { y: number; animated?: boolean }) => void } | null>(null);
@@ -537,6 +546,7 @@ export default function ProjectDetailsScreen() {
     let active = true;
     let syncedNames: string[] | null = null;
     let syncVersion = 0;
+    let syncedArchivedCount = -1;
 
     Promise.all([import('@/lib/firestore'), import('@/lib/firebase')])
       .then(([{ collection, doc, getDoc, onSnapshot, orderBy, query, updateDoc }, { getDb }]) => {
@@ -566,6 +576,12 @@ export default function ProjectDetailsScreen() {
               };
             });
             setLocations(nextLocations);
+            const archivedCount = nextLocations.filter((location) => location.archived).length;
+            if (archivedCount !== syncedArchivedCount) {
+              syncedArchivedCount = archivedCount;
+              const projectRef = doc(getDb(), 'projects', id);
+              void updateDoc(projectRef, { archivedLocationCount: archivedCount }).catch(() => undefined);
+            }
             const names = nextLocations.map((location) => location.name);
             if (syncedNames && sameNames(syncedNames, names)) {
               return;
@@ -752,7 +768,7 @@ export default function ProjectDetailsScreen() {
     if (!id || isNewProject || projectMode == null || !locationsLoaded) {
       return;
     }
-    const next = projectMode === 'compliance' ? buildPendingCompliance(locations.map(displayLocation)) : [];
+    const next = projectMode === 'compliance' ? buildPendingCompliance(locations.filter((location) => !location.archived).map(displayLocation)) : [];
     const version = ++pendingSyncVersion.current;
     let active = true;
     void (async () => {
@@ -1196,17 +1212,66 @@ export default function ProjectDetailsScreen() {
       return;
     }
     if (uploadingSlot?.startsWith(`${locationId}:`)) {
-      Alert.alert('Photo still saving', 'Wait for the photo to finish before archiving this item.');
+      Alert.alert('Photo still saving', 'Wait for the photo to finish before changing this location.');
       return;
     }
-    Alert.alert('Archive this item?', `${locationName} stays in the record with its photos. It will not take new photos.`, [
+    const archived = locations.find((location) => location.id === locationId)?.archived === true;
+    Alert.alert(locationName, undefined, [
       { text: 'Cancel', style: 'cancel' },
+      ...(archived
+        ? []
+        : [
+            {
+              text: 'Move to archive',
+              onPress: () => void confirmArchiveLocation(locationId, locationName),
+            },
+          ]),
       {
-        text: 'Archive',
+        text: 'Delete all location details',
         style: 'destructive',
-        onPress: () => void confirmArchiveLocation(locationId, locationName),
+        onPress: () => confirmDeleteLocation(locationId, locationName),
       },
     ]);
+  };
+
+  const confirmDeleteLocation = (locationId: string, locationName: string) => {
+    Alert.alert(
+      'Delete this location?',
+      'Location details will not be recoverable.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => void removeLocation(locationId, locationName),
+        },
+      ],
+    );
+  };
+
+  const removeLocation = async (locationId: string, locationName: string) => {
+    if (!id) {
+      return;
+    }
+    try {
+      await deleteLocationCompletely(id, locationId, locationName);
+      if (selectedPhoto?.locationId === locationId) {
+        closePhoto();
+      }
+    } catch (error) {
+      Alert.alert('Could not delete location', uploadErrorMessage(error));
+    }
+  };
+
+  const restoreArchivedLocation = async (locationId: string, locationName: string) => {
+    if (!id) {
+      return;
+    }
+    try {
+      await restoreLocation(id, locationId, locationName);
+    } catch (error) {
+      Alert.alert('Could not restore location', uploadErrorMessage(error));
+    }
   };
 
   const confirmArchiveLocation = async (locationId: string, locationName: string) => {
@@ -1310,9 +1375,30 @@ export default function ProjectDetailsScreen() {
     }
   }, [focusLocationId, locations]);
 
+  const visibleLocations = locations.filter((location) =>
+    showingArchived ? location.archived : !location.archived || location.id === focusLocationId,
+  );
+
   return (
     <ThemedView style={styles.screen}>
-      <Stack.Screen options={{ title, headerShadowVisible: false }} />
+      <Stack.Screen
+        options={{
+          title,
+          headerShadowVisible: false,
+          headerRight: isNewProject
+            ? undefined
+            : () => (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Search locations"
+                  hitSlop={8}
+                  onPress={() => router.push({ pathname: '/search', params: { projectId: id, name: title } })}
+                  style={styles.headerSearch}>
+                  <Ionicons name="search" size={22} color={theme.text} />
+                </Pressable>
+              ),
+        }}
+      />
       <SafeAreaView style={styles.safeArea} edges={['bottom']}>
         <ScrollView
           ref={(node) => {
@@ -1426,11 +1512,13 @@ export default function ProjectDetailsScreen() {
             {highlightId && locationsLoaded && !locations.some((location) => location.id === highlightId) ? (
               <Text style={styles.errorText}>No location on this job matches that label. It may have been removed.</Text>
             ) : null}
-            {locations.length === 0 && !locationsError ? (
+            {visibleLocations.length === 0 && !locationsError ? (
               <ThemedText type="small" themeColor="textSecondary">
                 {isNewProject
                   ? 'Open a saved project before adding locations.'
-                  : 'Add a location, then capture Before, During, and After.'}
+                  : showingArchived
+                    ? 'No archived locations.'
+                    : 'Add a location, then capture Before, During, and After.'}
               </ThemedText>
             ) : null}
           </View>
@@ -1440,7 +1528,7 @@ export default function ProjectDetailsScreen() {
             onLayout={(event) => {
               listOffsetRef.current = event.nativeEvent.layout.y;
             }}>
-            {locations.map((location) => {
+            {visibleLocations.map((location) => {
               const shown = displayLocation(location);
               return (
               <Fragment key={location.id}>
@@ -1483,6 +1571,7 @@ export default function ProjectDetailsScreen() {
                   })
                 }
                 onDelete={() => deleteLocation(location.id, shown.name)}
+                onRestore={location.archived ? () => void restoreArchivedLocation(location.id, shown.name) : undefined}
                 onCapture={(stage) => choosePhotoSource(location.id, stage)}
                 onOpen={(stage, index) => openPhoto(shown, stage, index)}
                 onReminder={(stage) =>
@@ -1803,6 +1892,7 @@ function LocationCard({
   uploadingStage,
   onSaveDetails,
   onDelete,
+  onRestore,
   onCapture,
   onOpen,
   onReminder,
@@ -1813,12 +1903,14 @@ function LocationCard({
   uploadingStage: SlotStage | null;
   onSaveDetails: (details: { name: string; itemCode: string; product: string; batch: string }) => void;
   onDelete: () => void;
+  onRestore?: () => void;
   onCapture: (stage: SlotStage) => void;
   onOpen: (stage: SlotStage, index: number) => void;
   onReminder: (stage: 'during' | 'after') => void;
   reminderLabel: (stage: 'during' | 'after') => string | null;
 }) {
   const theme = useTheme();
+  const accent = useAccent();
   const { width, fontScale } = useWindowDimensions();
   const stackDetails = width < 390 || fontScale >= 1.25;
   const [name, setName] = useState(location.name);
@@ -1886,9 +1978,14 @@ function LocationCard({
             <Text style={styles.progressLabel}>{progress}/3</Text>
           </View>
         )}
+        {onRestore ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Restore ${location.name}`} hitSlop={8} onPress={onRestore}>
+            <Text style={[styles.restoreLabel, { color: accent.color }]}>Restore</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Archive ${location.name}`}
+          accessibilityLabel={`Location options for ${location.name}`}
           hitSlop={8}
           onPress={onDelete}
           style={styles.deleteLocation}>
@@ -2394,6 +2491,17 @@ const styles = StyleSheet.create({
   deleteLocation: {
     width: 28,
     height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  restoreLabel: {
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
+  headerSearch: {
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

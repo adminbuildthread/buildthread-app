@@ -62,6 +62,7 @@ export type ReportJob = {
   companyWebsite: string;
   registrationNumber: string;
   logoDataUri: string;
+  coverPhotoDataUri?: string;
   locations: ReportLocationRecord[];
   photos: ReportPhotoRecord[];
   audit: ReportAuditRecord[];
@@ -128,7 +129,9 @@ export function photoMatchesRange(photo: Pick<ReportPhotoRecord, 'deviceCaptured
 }
 
 export function resolveSelectedLocations(locations: ReportLocationRecord[], locationIds: string[] | 'all'): ReportLocationRecord[] {
-  const ordered = [...locations].sort((left, right) => left.order - right.order || left.name.localeCompare(right.name));
+  const ordered = [...locations]
+    .filter((location) => !location.archived)
+    .sort((left, right) => left.order - right.order || left.name.localeCompare(right.name));
   if (locationIds === 'all') {
     return ordered;
   }
@@ -375,7 +378,7 @@ export function buildReportHtml(job: ReportJob, settings: ReportSettings): strin
   const pages = planReportPages(job, settings);
   const size = orientedPage(settings);
   const accent = safeAccentColor(settings.accentColor);
-  const locationById = new Map(job.locations.map((location) => [location.id, location]));
+  const locationById = new Map(job.locations.filter((location) => !location.archived).map((location) => [location.id, location]));
 
   function stagesOnRecord(photos: ReportPhotoRecord[]): string[] {
   const present = new Set(photos.map((photo) => photo.stage));
@@ -422,6 +425,7 @@ function summaryCopy(current: ReportJob, currentSettings: ReportSettings): strin
         job,
         settings,
         `<div class="cover">
+          ${job.coverPhotoDataUri ? `<img class="cover-photo" src="${escapeHtml(job.coverPhotoDataUri)}" alt="" />` : ''}
           ${logo}
           ${company ? `<div class="company">${company}</div>` : ''}
           <div class="kicker" style="color:${accent}">${job.projectMode === 'quick' ? 'Job photo log' : 'Compliance evidence report'}</div>
@@ -558,6 +562,7 @@ function summaryCopy(current: ReportJob, currentSettings: ReportSettings): strin
     h1 { margin: 0 0 4mm; font-size: 28px; line-height: 1.15; }
     h2 { margin: 0 0 2mm; font-size: 14px; }
     .cover { height: 100%; display: flex; flex-direction: column; justify-content: center; }
+    .cover-photo { width: 100%; height: 70mm; object-fit: cover; border-radius: 2mm; margin-bottom: 6mm; }
     .cover-logo { max-width: 48mm; max-height: 18mm; object-fit: contain; margin-bottom: 4mm; }
     .company { font-size: 14px; font-weight: 700; margin-bottom: 2mm; }
     .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 2mm; }

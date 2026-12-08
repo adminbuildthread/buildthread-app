@@ -36,6 +36,9 @@ export function ReportPreview({ job, settings }: { job: LoadedJob; settings: Rep
             1 / {plan.length}
           </Text>
         </View>
+        {settings.coverPage && job.coverPhotoUrl ? (
+          <Image source={{ uri: job.coverPhotoUrl }} style={styles.cover} contentFit="cover" accessibilityLabel="Cover photo" />
+        ) : null}
         <Text numberOfLines={2} style={styles.title}>
           {job.projectName || 'Project'}
         </Text>
@@ -104,6 +107,11 @@ const styles = StyleSheet.create({
     color: '#52525B',
     fontSize: 12,
     lineHeight: 16,
+  },
+  cover: {
+    width: '100%',
+    height: 72,
+    borderRadius: 8,
   },
   title: {
     fontSize: 20,

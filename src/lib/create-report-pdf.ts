@@ -56,9 +56,13 @@ export async function createReportPdf(input: {
   if (input.settings.showLogo && input.job.logoUrl) {
     logoDataUri = (await embedImage(input.job.logoUrl, { maxEdge: 640, compress: 0.85, format: 'png' })) ?? '';
   }
+  const coverPhotoDataUri = input.job.coverPhotoUrl
+    ? ((await embedImage(input.job.coverPhotoUrl, { maxEdge: 1200, compress: 0.82 })) ?? '')
+    : '';
   const report: ReportJob = {
     ...input.job,
     logoDataUri,
+    coverPhotoDataUri,
     photos: prepared,
     awaabs,
     generatedOn: new Date().toLocaleString('en-GB', {

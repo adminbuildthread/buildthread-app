@@ -68,6 +68,9 @@ export function subscribeToProjects(
             jobReference: readOptional(project.get('jobReference')),
             jobType: resolveJobType(project.get('jobType'), project.get('projectMode')),
             locationNames: readStoredNames(project.get('locationNames')),
+            archivedLocationCount:
+              typeof project.get('archivedLocationCount') === 'number' ? project.get('archivedLocationCount') : undefined,
+            coverPhotoUrl: readOptional(project.get('coverPhotoUrl')),
             projectMode: project.get('projectMode') === 'quick' ? 'quick' : 'compliance',
             pendingCompliance: readPendingCompliance(project.get('pendingCompliance')),
             status:

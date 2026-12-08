@@ -1,3 +1,5 @@
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -75,6 +77,8 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [coverUri, setCoverUri] = useState('');
+  const [coverBase64, setCoverBase64] = useState('');
   const [keyboardInset, setKeyboardInset] = useState(0);
   const scrollRef = useRef<{ scrollTo: (options: { y: number; animated?: boolean }) => void } | null>(null);
   const notesOffset = useRef(0);
@@ -159,12 +163,23 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
       projectIdRef.current ??= newProjectId();
       save = saveNewProject(result.project, requireUserId(), projectIdRef.current);
       const docRef = await withTimeout(save, 20000);
+      if (coverBase64) {
+        try {
+          await uploadCoverPhoto(docRef.id, coverBase64);
+        } catch (coverError) {
+          Alert.alert('Cover photo was not saved', saveErrorMessage(coverError));
+        }
+      }
       openCreatedProject(docRef.id);
     } catch (error) {
       if (error instanceof CreateTimeoutError && save) {
         Alert.alert('Still creating', error.message);
         save.then(
-          (docRef) => openCreatedProject(docRef.id),
+          (docRef) => {
+            void (coverBase64 ? uploadCoverPhoto(docRef.id, coverBase64).catch(() => undefined) : Promise.resolve()).finally(() =>
+              openCreatedProject(docRef.id),
+            );
+          },
           (saveError: unknown) => {
             releaseSave();
             Alert.alert('Could not create project', saveErrorMessage(saveError));
@@ -239,6 +254,19 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
           <ThemedText type="small" themeColor="textSecondary">
             {anyRequired ? 'Required fields are marked with *.' : 'All of these are optional. You can save now.'}
           </ThemedText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={coverUri ? 'Replace cover photo' : 'Add a cover photo'}
+            onPress={() => void pickCoverPhoto(setCoverUri, setCoverBase64)}
+            style={[styles.cover, { backgroundColor: theme.backgroundElement, borderColor: theme.backgroundSelected }]}>
+            {coverUri ? (
+              <Image source={{ uri: coverUri }} style={styles.coverImage} contentFit="cover" accessibilityLabel="Cover photo" />
+            ) : (
+              <ThemedText type="small" themeColor="textSecondary">
+                Add a cover photo
+              </ThemedText>
+            )}
+          </Pressable>
           {formError ? (
             <View style={styles.banner}>
               <Text style={styles.bannerText}>{formError}</Text>
@@ -276,6 +304,46 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
+}
+
+async function pickCoverPhoto(setUri: (uri: string) => void, setBase64: (value: string) => void) {
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!permission.granted) {
+    Alert.alert('Photo access needed', 'Allow photo library access to add a cover photo.');
+    return;
+  }
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    quality: 0.7,
+    allowsEditing: true,
+    aspect: [4, 3],
+    base64: true,
+  });
+  const asset = result.canceled ? null : result.assets[0];
+  if (!asset?.base64 || !asset.uri) {
+    return;
+  }
+  setUri(asset.uri);
+  setBase64(asset.base64);
+}
+
+async function uploadCoverPhoto(projectId: string, imageBase64: string) {
+  const { decodeBase64, uploadJpeg } = await import('@/lib/upload-jpeg');
+  const bytes = decodeBase64(imageBase64);
+  if (bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+    throw new Error('The selected photo could not be read as an image.');
+  }
+  const [{ ref, getDownloadURL, getProjectStorage }, { requireIdToken, requireUserId }, { doc, updateDoc }, { getDb }] = await Promise.all([
+    import('@/lib/firebase-storage'),
+    import('@/lib/firebase-auth'),
+    import('@/lib/firestore'),
+    import('@/lib/firebase'),
+  ]);
+  const objectPath = `users/${requireUserId()}/projects/${projectId}/cover.jpg`;
+  const storageRef = ref(getProjectStorage(), objectPath);
+  await uploadJpeg(storageRef.bucket, objectPath, bytes, await requireIdToken());
+  const coverPhotoUrl = await getDownloadURL(storageRef);
+  await updateDoc(doc(getDb(), 'projects', projectId), { coverPhotoUrl, coverPhotoPath: objectPath });
 }
 
 function FieldControl({
@@ -476,6 +544,18 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
     gap: Spacing.three,
     paddingBottom: Spacing.six,
+  },
+  cover: {
+    height: 140,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coverImage: {
+    width: '100%',
+    height: '100%',
   },
   section: {
     fontSize: 20,
