@@ -1,5 +1,4 @@
 import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -22,6 +21,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { awaabsDraftPreview } from '@/lib/awaabs';
+import { pickCoverPhoto, uploadCoverPhoto } from '@/lib/cover-photo';
 import {
   checkFrequencyLabel,
   emptyDraft,
@@ -257,7 +257,15 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={coverUri ? 'Replace cover photo' : 'Add a cover photo'}
-            onPress={() => void pickCoverPhoto(setCoverUri, setCoverBase64)}
+            onPress={() =>
+              void pickCoverPhoto().then((picked) => {
+                if (!picked) {
+                  return;
+                }
+                setCoverUri(picked.uri);
+                setCoverBase64(picked.base64);
+              })
+            }
             style={[styles.cover, { backgroundColor: theme.backgroundElement, borderColor: theme.backgroundSelected }]}>
             {coverUri ? (
               <Image source={{ uri: coverUri }} style={styles.coverImage} contentFit="cover" accessibilityLabel="Cover photo" />
@@ -304,46 +312,6 @@ export function JobDetailsForm({ jobType }: { jobType: JobTypeId }) {
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
-}
-
-async function pickCoverPhoto(setUri: (uri: string) => void, setBase64: (value: string) => void) {
-  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!permission.granted) {
-    Alert.alert('Photo access needed', 'Allow photo library access to add a cover photo.');
-    return;
-  }
-  const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
-    quality: 0.7,
-    allowsEditing: true,
-    aspect: [4, 3],
-    base64: true,
-  });
-  const asset = result.canceled ? null : result.assets[0];
-  if (!asset?.base64 || !asset.uri) {
-    return;
-  }
-  setUri(asset.uri);
-  setBase64(asset.base64);
-}
-
-async function uploadCoverPhoto(projectId: string, imageBase64: string) {
-  const { decodeBase64, uploadJpeg } = await import('@/lib/upload-jpeg');
-  const bytes = decodeBase64(imageBase64);
-  if (bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
-    throw new Error('The selected photo could not be read as an image.');
-  }
-  const [{ ref, getDownloadURL, getProjectStorage }, { requireIdToken, requireUserId }, { doc, updateDoc }, { getDb }] = await Promise.all([
-    import('@/lib/firebase-storage'),
-    import('@/lib/firebase-auth'),
-    import('@/lib/firestore'),
-    import('@/lib/firebase'),
-  ]);
-  const objectPath = `users/${requireUserId()}/projects/${projectId}/cover.jpg`;
-  const storageRef = ref(getProjectStorage(), objectPath);
-  await uploadJpeg(storageRef.bucket, objectPath, bytes, await requireIdToken());
-  const coverPhotoUrl = await getDownloadURL(storageRef);
-  await updateDoc(doc(getDb(), 'projects', projectId), { coverPhotoUrl, coverPhotoPath: objectPath });
 }
 
 function FieldControl({

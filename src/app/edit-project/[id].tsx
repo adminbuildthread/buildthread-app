@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState, type ComponentProps } from 'react';
 import {
@@ -18,6 +19,7 @@ import { useAccent } from '@/components/accent-provider';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { pickCoverPhoto, uploadCoverPhoto } from '@/lib/cover-photo';
 import { formatUkDate, parseUkDate } from '@/lib/job-types';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -51,6 +53,7 @@ function saveErrorMessage(error: unknown): string {
 
 export default function EditProjectScreen() {
   const accent = useAccent();
+  const theme = useTheme();
   const { id: idParam } = useLocalSearchParams<{ id: string }>();
   const id = firstParam(idParam);
   const [name, setName] = useState('');
@@ -61,6 +64,8 @@ export default function EditProjectScreen() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [notes, setNotes] = useState('');
+  const [coverUri, setCoverUri] = useState('');
+  const [coverBase64, setCoverBase64] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -92,6 +97,7 @@ export default function EditProjectScreen() {
         setStartDate(readText(data.startDate));
         setEndDate(readText(data.endDate));
         setNotes(readText(data.notes));
+        setCoverUri(readText(data.coverPhotoUrl));
       } catch (error) {
         if (!active) {
           return;
@@ -141,6 +147,9 @@ export default function EditProjectScreen() {
         endDate: normaliseDate(endDate),
         notes: notes.trim(),
       });
+      if (coverBase64) {
+        await uploadCoverPhoto(id, coverBase64);
+      }
       const { writeAudit } = await import('@/lib/audit');
       await writeAudit({
         projectId: id,
@@ -190,6 +199,27 @@ export default function EditProjectScreen() {
             </View>
           ) : (
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={coverUri ? 'Replace cover photo' : 'Add a cover photo'}
+                onPress={() =>
+                  void pickCoverPhoto().then((picked) => {
+                    if (!picked) {
+                      return;
+                    }
+                    setCoverUri(picked.uri);
+                    setCoverBase64(picked.base64);
+                  })
+                }
+                style={[styles.cover, { backgroundColor: theme.backgroundElement, borderColor: theme.backgroundSelected }]}>
+                {coverUri ? (
+                  <Image source={{ uri: coverUri }} style={styles.coverImage} contentFit="cover" accessibilityLabel="Cover photo" />
+                ) : (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Add a cover photo
+                  </ThemedText>
+                )}
+              </Pressable>
               <Field label="Project Name" value={name} onChangeText={setName} placeholder="Project name" />
               <Field
                 label="Client / Agent Name"
@@ -309,6 +339,18 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
     gap: Spacing.three,
     paddingBottom: Spacing.six,
+  },
+  cover: {
+    height: 140,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coverImage: {
+    width: '100%',
+    height: '100%',
   },
   field: {
     gap: Spacing.one,
